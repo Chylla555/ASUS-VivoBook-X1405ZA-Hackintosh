@@ -1,0 +1,8 @@
+{
+  "repository": "https://github.com/hieplpvip/AsusSMC.git",
+  "commit": "c15d2f297c86b65a3cb866cc2bcece595c136417",
+  "driver_version": "1.4.5",
+  "settings_api": 2,
+  "feature_revision": 7,
+  "patch": "AsusSMC-device-settings.patch"
+}
