@@ -1075,7 +1075,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
     External (_SB_.PC00.THC1, DeviceObj)
     External (_SB_.PC00.THC1.CINI, MethodObj)    // 2 Arguments
     External (_SB_.PC00.TXHC, DeviceObj)
-    External (_SB_.PC00.URT0.WGAS, IntObj)
+    External (_SB_.PC00.UA00.WGAS, IntObj)
     External (_SB_.PC00.XDCI.XDAT, MethodObj)    // 0 Arguments
     External (_SB_.PC00.XHCI.DUAM, MethodObj)    // 0 Arguments
     External (_SB_.PC00.XHCI.PS0X, MethodObj)    // 0 Arguments
@@ -7014,7 +7014,6 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
             Device (PMCR)
             {
                 Name (_HID, EisaId ("APP9876"))  // _HID: Hardware ID
-                Name (_STA, 0x0B)  // _STA: Status
                 Name (_CRS, ResourceTemplate ()  // _CRS: Current Resource Settings
                 {
                     Memory32Fixed (ReadWrite,
@@ -7022,6 +7021,17 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
                         0x00010000,         // Address Length
                         )
                 })
+                Method (_STA, 0, NotSerialized)  // _STA: Status
+                {
+                    If (_OSI ("Darwin"))
+                    {
+                        Return (0x0B)
+                    }
+                    Else
+                    {
+                        Return (Zero)
+                    }
+                }
             }
 
             Device (RP09)
@@ -7516,8 +7526,11 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
     {
         Method (_INI, 0, NotSerialized)  // _INI: Initialize
         {
-            HPTE = Zero
-            STAS = One
+            If (_OSI ("Darwin"))
+            {
+                HPTE = Zero
+                STAS = One
+            }
         }
     }
 
@@ -7536,6 +7549,17 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
                     0x96
                 }
             })
+            Method (_STA, 0, NotSerialized)  // _STA: Status
+            {
+                If (_OSI ("Darwin"))
+                {
+                    Return (0x0F)
+                }
+                Else
+                {
+                    Return (Zero)
+                }
+            }
         }
 
         Device (USBX)
@@ -7563,15 +7587,18 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
                     0x0834
                 })
             }
-        }
 
-        Device (PNLF)
-        {
-            Name (_ADR, Zero)  // _ADR: Address
-            Name (_HID, EisaId ("APP0002"))  // _HID: Hardware ID
-            Name (_CID, "backlight")  // _CID: Compatible ID
-            Name (_UID, 0x13)  // _UID: Unique ID
-            Name (_STA, 0x0B)  // _STA: Status
+            Method (_STA, 0, NotSerialized)  // _STA: Status
+            {
+                If (_OSI ("Darwin"))
+                {
+                    Return (0x0F)
+                }
+                Else
+                {
+                    Return (Zero)
+                }
+            }
         }
     }
 
@@ -8122,6 +8149,23 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
             Device (GFX0)
             {
                 Name (_ADR, 0x00020000)  // _ADR: Address
+                Device (PNLF)
+                {
+                    Name (_HID, EisaId ("APP0002"))  // _HID: Hardware ID
+                    Name (_CID, "backlight")  // _CID: Compatible ID
+                    Name (_UID, 0x13)  // _UID: Unique ID
+                    Method (_STA, 0, NotSerialized)  // _STA: Status
+                    {
+                        If (_OSI ("Darwin"))
+                        {
+                            Return (0x0B)
+                        }
+                        Else
+                        {
+                            Return (Zero)
+                        }
+                    }
+                }
             }
 
             Device (TCPU)
@@ -11199,6 +11243,17 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
             {
                 Name (_CID, "smbus")  // _CID: Compatible ID
                 Name (_ADR, Zero)  // _ADR: Address
+                Method (_STA, 0, NotSerialized)  // _STA: Status
+                {
+                    If (_OSI ("Darwin"))
+                    {
+                        Return (0x0F)
+                    }
+                    Else
+                    {
+                        Return (Zero)
+                    }
+                }
             }
         }
     }
@@ -11731,7 +11786,14 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
 
                 Method (_STA, 0, NotSerialized)  // _STA: Status
                 {
-                    Return (Zero)
+                    If (_OSI ("Darwin"))
+                    {
+                        Return (Zero)
+                    }
+                    Else
+                    {
+                        Return (0x0F)
+                    }
                 }
             }
         }
@@ -12337,21 +12399,29 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
             })
             Method (_DSM, 4, NotSerialized)  // _DSM: Device-Specific Method
             {
-                If ((Arg2 == Zero))
+                If (_OSI ("Darwin"))
                 {
-                    Return (Buffer (One)
+                    If ((Arg2 == Zero))
                     {
-                         0x03                                             // .
+                        Return (Buffer (One)
+                        {
+                             0x03                                             // .
+                        })
+                    }
+
+                    Return (Package (0x02)
+                    {
+                        "layout-id", 
+                        Buffer (0x04)
+                        {
+                             0x15, 0x00, 0x00, 0x00                           // ....
+                        }
                     })
                 }
 
-                Return (Package (0x02)
+                Return (Buffer (One)
                 {
-                    "layout-id", 
-                    Buffer (0x04)
-                    {
-                         0x15, 0x00, 0x00, 0x00                           // ....
-                    }
+                     0x00                                             // .
                 })
             }
         }
@@ -14090,7 +14160,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
 
     Scope (_SB.PC00)
     {
-        Device (URT0)
+        Device (UA00)
         {
             Method (_DSM, 4, Serialized)  // _DSM: Device-Specific Method
             {
@@ -22334,7 +22404,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
             {
                 LTEN = LTRF /* \LTRF */
                 LMSL = PMLF /* \PMLF */
-                LNSL = \PNLF
+                LNSL = PNLF /* \PNLF */
                 If ((HBSL & 0x08))
                 {
                     HBCS = One
@@ -29940,45 +30010,12 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
         Device (ISHD)
         {
             Name (_ADR, 0x00120000)  // _ADR: Address
-            Method (_DSM, 4, NotSerialized)  // _DSM: Device-Specific Method
-            {
-                If (PCIC (Arg0))
-                {
-                    Return (PCID (Arg0, Arg1, Arg2, Arg3))
-                }
-
-                If (CondRefOf (HIWC))
-                {
-                    If (HIWC (Arg0))
-                    {
-                        If ((Arg2 <= 0x02))
-                        {
-                            If (CondRefOf (HIDW))
-                            {
-                                Return (HIDW (Arg0, Arg1, Arg2, Arg3))
-                            }
-                        }
-                        ElseIf ((Arg2 == 0x03))
-                        {
-                            If (CondRefOf (ISAR))
-                            {
-                                Return (ISAR (Arg0, Arg1, Arg2, Arg3))
-                            }
-                        }
-                    }
-                }
-
-                Return (Buffer (One)
-                {
-                     0x00                                             // .
-                })
-            }
         }
     }
 
     Scope (_SB.PC00)
     {
-        Device (IMEI)
+        Device (HECI)
         {
             Name (_ADR, 0x00160000)  // _ADR: Address
             Method (_DSM, 4, NotSerialized)  // _DSM: Device-Specific Method
@@ -30638,8 +30675,32 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
             Zero, 
             Zero
         })
-        Method (GPRW, 2, NotSerialized)
+        Method (GPRW, 2, Serialized)
         {
+            If (_OSI ("Darwin"))
+            {
+                Switch (Arg0)
+                {
+                    Case (0x6D)
+                    {
+                        Return (Package (0x02)
+                        {
+                            0x6D, 
+                            Zero
+                        })
+                    }
+                    Case (0x0D)
+                    {
+                        Return (Package (0x02)
+                        {
+                            0x0D, 
+                            Zero
+                        })
+                    }
+
+                }
+            }
+
             PRWP [Zero] = Arg0
             Local0 = (SS1 << One)
             Local0 |= (SS2 << 0x02)
@@ -30909,7 +30970,17 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
         Device (SLPB)
         {
             Name (_HID, EisaId ("PNP0C0E") /* Sleep Button Device */)  // _HID: Hardware ID
-            Name (_STA, 0x0B)  // _STA: Status
+            Method (_STA, 0, NotSerialized)  // _STA: Status
+            {
+                If (_OSI ("Darwin"))
+                {
+                    Return (0x0B)
+                }
+                Else
+                {
+                    Return (Zero)
+                }
+            }
         }
     }
 
@@ -34186,6 +34257,43 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
         }
     }
 
+    Scope (_SB.PC00.ISHD)
+    {
+        Method (_DSM, 4, NotSerialized)  // _DSM: Device-Specific Method
+        {
+            If (PCIC (Arg0))
+            {
+                Return (PCID (Arg0, Arg1, Arg2, Arg3))
+            }
+
+            If (CondRefOf (HIWC))
+            {
+                If (HIWC (Arg0))
+                {
+                    If ((Arg2 <= 0x02))
+                    {
+                        If (CondRefOf (HIDW))
+                        {
+                            Return (HIDW (Arg0, Arg1, Arg2, Arg3))
+                        }
+                    }
+                    ElseIf ((Arg2 == 0x03))
+                    {
+                        If (CondRefOf (ISAR))
+                        {
+                            Return (ISAR (Arg0, Arg1, Arg2, Arg3))
+                        }
+                    }
+                }
+            }
+
+            Return (Buffer (One)
+            {
+                 0x00                                             // .
+            })
+        }
+    }
+
     Scope (_SB)
     {
         Processor (PR00, 0x00, 0x00001810, 0x06){}
@@ -34258,6 +34366,14 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
     {
         Method (_DSM, 4, NotSerialized)  // _DSM: Device-Specific Method
         {
+            If (!_OSI ("Darwin"))
+            {
+                Return (Buffer (One)
+                {
+                     0x00                                             // .
+                })
+            }
+
             If ((Arg2 == Zero))
             {
                 Return (Buffer (One)
@@ -79271,7 +79387,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
 
                 Package (0x03)
                 {
-                    "\\_SB.PC00.URT0", 
+                    "\\_SB.PC00.UA00", 
                     One, 
                     Package (0x02)
                     {
@@ -79998,7 +80114,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
 
                 Package (0x03)
                 {
-                    "\\_SB.PC00.IMEI", 
+                    "\\_SB.PC00.HECI", 
                     One, 
                     Package (0x02)
                     {
@@ -83403,7 +83519,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
         }
     }
 
-    Scope (_SB.PC00.URT0)
+    Scope (_SB.PC00.UA00)
     {
         Device (BTH0)
         {
@@ -83424,7 +83540,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
                 {
                     UartSerialBusV2 (0x0001C200, DataBitsEight, StopBitsOne,
                         0xC0, LittleEndian, ParityTypeNone, FlowControlHardware,
-                        0x0020, 0x0020, "\\_SB.PC00.URT0",
+                        0x0020, 0x0020, "\\_SB.PC00.UA00",
                         0x00, ResourceConsumer, , Exclusive,
                         )
                     GpioIo (Exclusive, PullDefault, 0x0000, 0x0000, IoRestrictionOutputOnly,
@@ -83448,7 +83564,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
                 {
                     UartSerialBusV2 (0x0001C200, DataBitsEight, StopBitsOne,
                         0xC0, LittleEndian, ParityTypeNone, FlowControlHardware,
-                        0x0020, 0x0020, "\\_SB.PC00.URT0",
+                        0x0020, 0x0020, "\\_SB.PC00.UA00",
                         0x00, ResourceConsumer, , Exclusive,
                         )
                     GpioIo (Exclusive, PullDefault, 0x0000, 0x0000, IoRestrictionOutputOnly,
@@ -83462,17 +83578,17 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
                         0x00000000,
                     }
                 })
-                CreateDWordField (SBFI, \_SB.PC00.URT0.BTH0._CRS._Y44._INT, INT4)  // _INT: Interrupts
+                CreateDWordField (SBFI, \_SB.PC00.UA00.BTH0._CRS._Y44._INT, INT4)  // _INT: Interrupts
                 CreateWordField (SBFI, 0x3C, KIL4)
                 INT4 = INUM (GBTI)
                 KIL4 = GNUM (GBTK)
                 If ((SDM9 == Zero))
                 {
-                    Return (SBFG) /* \_SB_.PC00.URT0.BTH0._CRS.SBFG */
+                    Return (SBFG) /* \_SB_.PC00.UA00.BTH0._CRS.SBFG */
                 }
                 Else
                 {
-                    Return (SBFI) /* \_SB_.PC00.URT0.BTH0._CRS.SBFI */
+                    Return (SBFI) /* \_SB_.PC00.UA00.BTH0._CRS.SBFI */
                 }
             }
 
@@ -83534,7 +83650,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
                 DerefOf (BGAP [One]) [0x07] = BTLE /* \BTLE */
                 DerefOf (BGAP [One]) [0x08] = BTL2 /* \BTL2 */
                 DerefOf (BGAP [One]) [0x09] = BTLL /* \BTLL */
-                Return (BGAP) /* \_SB_.PC00.URT0.BGAP */
+                Return (BGAP) /* \_SB_.PC00.UA00.BGAP */
             }
             Else
             {
@@ -83545,7 +83661,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
                 DerefOf (BRDY [One]) [0x05] = BTLE /* \BTLE */
                 DerefOf (BRDY [One]) [0x06] = BTL2 /* \BTL2 */
                 DerefOf (BRDY [One]) [0x07] = BTLL /* \BTLL */
-                Return (BRDY) /* \_SB_.PC00.URT0.BRDY */
+                Return (BRDY) /* \_SB_.PC00.UA00.BRDY */
             }
         }
 
@@ -83561,7 +83677,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
         Method (ECKV, 0, Serialized)
         {
             DerefOf (ECKY [One]) [One] = CECV /* \CECV */
-            Return (ECKY) /* \_SB_.PC00.URT0.ECKY */
+            Return (ECKY) /* \_SB_.PC00.UA00.ECKY */
         }
 
         Name (GPCX, Package (0x03)
@@ -83591,7 +83707,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
         })
         Method (GPC, 0, Serialized)
         {
-            Return (GPCX) /* \_SB_.PC00.URT0.GPCX */
+            Return (GPCX) /* \_SB_.PC00.UA00.GPCX */
         }
     }
 
@@ -91332,7 +91448,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
             }
         }
 
-        Scope (_SB.PC00.URT0)
+        Scope (_SB.PC00.UA00)
         {
             Method (M0D3, 0, NotSerialized)
             {
@@ -123546,10 +123662,8 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
         Name (AITM, Zero)
         Name (PLMD, Zero)
         Name (MUTX, One)
-        Name (DKLV, One)
         Name (LEDS, Zero)
         Name (FNIV, Zero)
-        Name (FNKL, Zero)
         Device (ATKD)
         {
             Name (_HID, "PNP0C14" /* Windows Management Instrumentation Device */)  // _HID: Hardware ID
@@ -123576,7 +123690,6 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
             Name (AQHI, Zero)
             Name (AQTI, 0x0F)
             Name (AQNO, Zero)
-            Name (BKEY, One)
             Method (IANQ, 1, Serialized)
             {
                 If ((AQNO >= 0x10))
@@ -123628,21 +123741,30 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
             })
             Scope (\_SB.ATKD)
             {
-                ALSE = 0x02
-                Method (ALSS, 0, NotSerialized)
+                If (_OSI ("Darwin"))
                 {
-                    Return (^^ALS0._ALI) /* \_SB_.ALS0._ALI */
-                }
+                    ALSE = 0x02
+                    Name (BKEY, One)
+                    Method (ALSS, 0, NotSerialized)
+                    {
+                        Return (^^ALS0._ALI) /* \_SB_.ALS0._ALI */
+                    }
 
-                Method (ALSC, 0, NotSerialized)
-                {
-                }
+                    Method (ALSC, 0, NotSerialized)
+                    {
+                    }
 
-                Method (SKBV, 1, NotSerialized)
-                {
-                    KBLV = (Arg0 / 0x10)
-                    ^^PC00.LPCB.EC0.ST9E (0x1F, 0xFF, Arg0)
-                    Return (Arg0)
+                    Method (SKBV, 1, Serialized)
+                    {
+                        Local0 = (Arg0 / 0x10)
+                        If (((KBLV != Local0) || !Local0))
+                        {
+                            KBLV = Local0
+                            ^^PC00.LPCB.EC0.ST9E (0x1F, 0xFF, Arg0)
+                        }
+
+                        Return (Arg0)
+                    }
                 }
             }
 
@@ -125290,7 +125412,14 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
             Name (_HID, "ACID0001")  // _HID: Hardware ID
             Method (_STA, 0, NotSerialized)  // _STA: Status
             {
-                Return (0x0F)
+                If (_OSI ("Darwin"))
+                {
+                    Return (0x0F)
+                }
+                Else
+                {
+                    Return (Zero)
+                }
             }
         }
 
@@ -125324,7 +125453,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
                 {
                     Return (Package (0x02)
                     {
-                        0x6E, 
+                        0x6F, 
                         0x04
                     })
                 }
@@ -125332,7 +125461,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
                 {
                     Return (Package (0x02)
                     {
-                        0x6E, 
+                        0x6F, 
                         0x03
                     })
                 }
@@ -125484,7 +125613,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
 
     Scope (_SB.PC00.LPCB.EC0)
     {
-        Device (ADP1)
+        Device (AC0)
         {
             Name (_HID, "ACPI0003" /* Power Source Device */)  // _HID: Hardware ID
             Method (_PRW, 0, NotSerialized)  // _PRW: Power Resources for Wake
@@ -125493,7 +125622,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
                 {
                     Return (Package (0x02)
                     {
-                        0x6E, 
+                        0x6F, 
                         0x04
                     })
                 }
@@ -125501,7 +125630,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
                 {
                     Return (Package (0x02)
                     {
-                        0x6E, 
+                        0x6F, 
                         0x03
                     })
                 }
@@ -125519,29 +125648,9 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
             })
         }
 
-        Device (LID0)
+        Device (LID)
         {
             Name (_HID, EisaId ("PNP0C0D") /* Lid Device */)  // _HID: Hardware ID
-            Method (_PRW, 0, NotSerialized)  // _PRW: Power Resources for Wake
-            {
-                If (_OSI ("Darwin"))
-                {
-                    Return (Package (0x02)
-                    {
-                        0x6E, 
-                        0x04
-                    })
-                }
-                Else
-                {
-                    Return (Package (0x02)
-                    {
-                        0x6E, 
-                        0x03
-                    })
-                }
-            }
-
             Method (_LID, 0, NotSerialized)  // _LID: Lid Status
             {
                 Local0 = One
@@ -125557,6 +125666,26 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
                 }
 
                 Return (Local0)
+            }
+
+            Method (_PRW, 0, NotSerialized)  // _PRW: Power Resources for Wake
+            {
+                If (_OSI ("Darwin"))
+                {
+                    Return (Package (0x02)
+                    {
+                        0x6F, 
+                        0x04
+                    })
+                }
+                Else
+                {
+                    Return (Package (0x02)
+                    {
+                        0x6F, 
+                        0x03
+                    })
+                }
             }
         }
     }
@@ -126696,33 +126825,18 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
 
         Method (_Q0D, 0, NotSerialized)  // _Qxx: EC Query, xx=0x00-0xFF
         {
-            If (ATKP)
-            {
-                If ((KBLV == Zero))
-                {
-                    DKLV = Zero
-                }
-                ElseIf ((KBLV == 0x0F))
-                {
-                    DKLV = One
-                }
-
-                If ((DKLV == One))
-                {
-                    ^^^^ATKD.IANE (0xC5)
-                }
-                Else
-                {
-                    ^^^^ATKD.IANE (0xC4)
-                }
-            }
+            KBLU ()
         }
 
         Method (_Q0E, 0, NotSerialized)  // _Qxx: EC Query, xx=0x00-0xFF
         {
-            If (ATKP)
+            If (_OSI ("Darwin"))
             {
                 ^^^^ATKD.IANE (0x20)
+            }
+            ElseIf ((MSOS () >= OSW8))
+            {
+                BRTN (0x87)
             }
 
             Return (Zero)
@@ -126730,9 +126844,13 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
 
         Method (_Q0F, 0, NotSerialized)  // _Qxx: EC Query, xx=0x00-0xFF
         {
-            If (ATKP)
+            If (_OSI ("Darwin"))
             {
                 ^^^^ATKD.IANE (0x10)
+            }
+            ElseIf ((MSOS () >= OSW8))
+            {
+                BRTN (0x86)
             }
 
             Return (Zero)
@@ -126781,6 +126899,10 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
                 {
                     ^^^^ATKD.IANE (0x6B)
                 }
+            }
+            ElseIf (ATKP)
+            {
+                ^^^^ATKD.IANE (0x6F)
             }
         }
 
@@ -126941,7 +127063,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
                 ST9E (0x1F, 0xFF, Zero)
             }
 
-            Notify (LID0, 0x80) // Status Change
+            Notify (LID, 0x80) // Status Change
         }
 
         Method (_QB0, 0, NotSerialized)  // _Qxx: EC Query, xx=0x00-0xFF
@@ -126966,7 +127088,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
                 Local0 = 0x57
             }
 
-            Notify (ADP1, 0x80) // Status Change
+            Notify (AC0, 0x80) // Status Change
             If (ATKP)
             {
                 ^^^^ATKD.IANE (Local0)
@@ -127016,7 +127138,7 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
                 Else
                 {
                     Notify (BAT0, 0x81) // Information Change
-                    Notify (ADP1, 0x80) // Status Change
+                    Notify (AC0, 0x80) // Status Change
                 }
             }
         }
