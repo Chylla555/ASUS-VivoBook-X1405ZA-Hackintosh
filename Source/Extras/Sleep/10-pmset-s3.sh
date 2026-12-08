@@ -2,7 +2,7 @@
 # Keep system sleep, remove the hibernate/standby paths we have no reason to trust.
 #
 # _S3 in its DSDT and macOS sleeps and
-# resumes on it, unlike the XPS 13 Plus this port came from. So we keep sleep -- what we remove is
+# resumes on it, So we keep sleep -- what we remove is
 # hibernation:
 #
 #   macOS ships hibernatemode 3 + standby 1 on a MacBookPro16,2 SMBIOS. That writes
