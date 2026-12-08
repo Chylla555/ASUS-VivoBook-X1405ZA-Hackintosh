@@ -8,6 +8,7 @@ Bring macOS to ASUS VivoBook
 An OpenCore EFI and macOS compatibility project built for the ASUS VivoBook.
 
 ![macOS](https://img.shields.io/badge/macOS-Tahoe%2026-000000?logo=apple&logoColor=white)
+![Architecture](https://img.shields.io/badge/architecture-x86__64-lightgrey)
 ![OpenCore](https://img.shields.io/badge/OpenCore-1.0.9-4B8BBE)
 ![SMBIOS](https://img.shields.io/badge/SMBIOS-MacBookPro16%2C2-555555)
 ![Status](https://img.shields.io/badge/status-working-success)
