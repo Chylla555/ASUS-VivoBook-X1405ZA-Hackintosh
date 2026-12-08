@@ -177,7 +177,7 @@ index 0000000..cd9bed9
 +}
 +}
 diff --git a/AsusSMC/AsusSMC.cpp b/AsusSMC/AsusSMC.cpp
-index c3c3fc5..3ac2a6c 100755
+index c3c3fc5..60cbc31 100755
 --- a/AsusSMC/AsusSMC.cpp
 +++ b/AsusSMC/AsusSMC.cpp
 @@ -6,6 +6,45 @@
@@ -334,7 +334,34 @@ index c3c3fc5..3ac2a6c 100755
      if (poller) {
          poller->cancelTimeout();
      }
-@@ -384,7 +493,14 @@ void AsusSMC::initBattery() {
+@@ -160,9 +269,24 @@ IOReturn AsusSMC::message(uint32_t type, IOService *provider, void *argument) {
+         case kSetKeyboardBacklightMessage:
+         {
+             if (hasKeyboardBacklight) {
+-                OSNumber *arg = OSNumber::withNumber(*((uint16_t *)argument) / 16, 16);
+-                atkDevice->evaluateObject("SKBV", NULL, (OSObject **)&arg, 1);
++                const uint16_t brightness = *static_cast<uint16_t *>(argument) >> 4;
++                OSNumber *arg = OSNumber::withNumber(brightness, 16);
++                if (arg == nullptr) {
++                    return kIOReturnNoMemory;
++                }
++                OSObject *args[] {arg};
++                const IOReturn ret = atkDevice->evaluateObject("SKBV", nullptr, args, 1);
+                 arg->release();
++                if (ret != kIOReturnSuccess) {
++                    return ret;
++                }
++                // Remember the direction at either end of the range so the
++                // single 0xC7 key reverses instead of sticking.
++                const uint16_t step = brightness >> 4;
++                if (step == 0 || step == 15) {
++                    atomic_store_explicit(&keyboardBacklightDimming, step == 15,
++                                          memory_order_release);
++                }
+             }
+             break;
+         }
+@@ -384,7 +508,14 @@ void AsusSMC::initBattery() {
      }
  
      isBatteryRSOCAvailable = wmi_dev_is_present(ASUS_WMI_DEVID_RSOC);
@@ -350,7 +377,34 @@ index c3c3fc5..3ac2a6c 100755
          toggleBatteryConservativeMode(true);
      }
  }
-@@ -442,7 +558,6 @@ bool AsusSMC::refreshALS(bool post) {
+@@ -415,6 +546,7 @@ void AsusSMC::startATKDevice() {
+         DBGLOG("atk", "Keyboard backlight is not supported");
+     }
+     setProperty("IsKeyboardBacklightSupported", hasKeyboardBacklight);
++    readKeyboardBacklightDirection();
+ 
+     // Turn on ALS sensor
+     toggleALS(true);
+@@ -423,6 +555,18 @@ void AsusSMC::startATKDevice() {
+     SYSLOG("atk", "ALS is turned on at boot");
+ }
+ 
++// The single illumination key reports 0xC7 for every press. The first press
++// after boot or wake must know whether to dim or brighten, so read the level
++// that the firmware is actually exposing.
++void AsusSMC::readKeyboardBacklightDirection() {
++    if (!hasKeyboardBacklight) return;
++    const int status = wmi_get_devstate(AsusControl::X1405ZA.keyboard);
++    if (status >= 0 && (status & ASUS_WMI_DSTS_PRESENCE_BIT)) {
++        atomic_store_explicit(&keyboardBacklightDimming,
++            (status & 0xff) != 0, memory_order_release);
++    }
++}
++
+ bool AsusSMC::refreshALS(bool post) {
+     if (!alsDevice) {
+         return false;
+@@ -442,7 +586,6 @@ bool AsusSMC::refreshALS(bool post) {
  
      if (post) {
          VirtualSMCAPI::postInterrupt(SmcEventALSChange);
@@ -358,7 +412,7 @@ index c3c3fc5..3ac2a6c 100755
      }
  
      DBGLOG("als", "refreshALS lux %u", lux);
-@@ -450,7 +565,540 @@ bool AsusSMC::refreshALS(bool post) {
+@@ -450,7 +593,543 @@ bool AsusSMC::refreshALS(bool post) {
      return ret == kIOReturnSuccess;
  }
  
@@ -809,6 +863,9 @@ index c3c3fc5..3ac2a6c 100755
 +            &AsusSMC::restoreChargeLimit), nullptr, nullptr);
 +        command_gate->runAction(OSMemberFunctionCast(IOCommandGate::Action, this,
 +            &AsusSMC::restoreCPUPowerLimit), nullptr, nullptr);
++        // The EC may forget the illumination level across sleep.
++        command_gate->runAction(OSMemberFunctionCast(IOCommandGate::Action, this,
++            &AsusSMC::readKeyboardBacklightDirection), nullptr, nullptr);
 +    }
 +    return IOPMAckImplied;
 +}
@@ -899,7 +956,7 @@ index c3c3fc5..3ac2a6c 100755
      uint32_t speed = 10000;
  
      if (isTACHAvailable) {
-@@ -482,10 +1130,44 @@ bool AsusSMC::refreshFan() {
+@@ -482,10 +1161,44 @@ bool AsusSMC::refreshFan() {
  void AsusSMC::handleMessage(int code) {
      switch (code) {
          case 0x57: // AC disconnected
@@ -945,7 +1002,7 @@ index c3c3fc5..3ac2a6c 100755
          case 0x30: // Volume up
              dispatchCSMRReport(kHIDUsage_Csmr_VolumeIncrement);
              break;
-@@ -516,7 +1198,7 @@ void AsusSMC::handleMessage(int code) {
+@@ -516,7 +1229,7 @@ void AsusSMC::handleMessage(int code) {
  
          case 0x33: // hardwired On
          case 0x34: // hardwired Off
@@ -954,7 +1011,7 @@ index c3c3fc5..3ac2a6c 100755
              displayOff();
              break;
  
-@@ -524,7 +1206,7 @@ void AsusSMC::handleMessage(int code) {
+@@ -524,7 +1237,7 @@ void AsusSMC::handleMessage(int code) {
              dispatchTCReport(kHIDUsage_AV_TopCase_VideoMirror);
              break;
  
@@ -963,7 +1020,42 @@ index c3c3fc5..3ac2a6c 100755
              toggleTouchpad();
              break;
  
-@@ -580,17 +1262,38 @@ void AsusSMC::toggleAirplaneMode() {
+@@ -543,9 +1256,13 @@ void AsusSMC::handleMessage(int code) {
+             toggleAirplaneMode();
+             break;
+ 
+-        case 0xC6:
+-        case 0xC7: // ALS Notifcations
+-            // ignore
++        case 0xC7: // Cycle keyboard illumination
++            if (hasKeyboardBacklight) {
++                dispatchTCReport(atomic_load_explicit(&keyboardBacklightDimming,
++                    memory_order_acquire) ?
++                    kHIDUsage_AV_TopCase_IlluminationDown :
++                    kHIDUsage_AV_TopCase_IlluminationUp);
++            }
+             break;
+ 
+         case 0xC5: // Keyboard Backlight Down
+@@ -561,8 +1278,15 @@ void AsusSMC::handleMessage(int code) {
+             break;
+ 
+         default:
+-            if (code >= NOTIFY_BRIGHTNESS_DOWN_MIN && code<= NOTIFY_BRIGHTNESS_DOWN_MAX) // Brightness Down
+-                dispatchTCReport(kHIDUsage_AV_TopCase_BrightnessDown);
++            if (code >= NOTIFY_BRIGHTNESS_DOWN_MIN && code <= NOTIFY_BRIGHTNESS_DOWN_MAX) // Brightness Down
++            {
++                readPanelBrightnessValue();
++                if (panelBrightnessLevel > PANEL_BRIGHTNESS_MIN_LEVEL) {
++                    dispatchTCReport(kHIDUsage_AV_TopCase_BrightnessDown);
++                } else {
++                    DBGLOG("atk", "Brightness at minimum; keeping the panel on");
++                }
++            }
+             else if (code >= NOTIFY_BRIGHTNESS_UP_MIN && code<= NOTIFY_BRIGHTNESS_UP_MAX) // Brightness Up
+                 dispatchTCReport(kHIDUsage_AV_TopCase_BrightnessUp);
+             break;
+@@ -580,17 +1304,38 @@ void AsusSMC::toggleAirplaneMode() {
  }
  
  void AsusSMC::toggleTouchpad() {
@@ -994,14 +1086,14 @@ index c3c3fc5..3ac2a6c 100755
 +        DBGLOG("atk", "Failed to read touchpad state");
 +        target->release();
 +        return;
-+    }
+     }
 +
 +    enabled = !enabled;
 +    if (target->message(kKeyboardSetTouchStatus, this, &enabled) != kIOReturnSuccess) {
 +        DBGLOG("atk", "Failed to set touchpad state");
 +        target->release();
 +        return;
-     }
++    }
 +    target->release();
 +
 +    isTouchpadEnabled = enabled;
@@ -1011,7 +1103,7 @@ index c3c3fc5..3ac2a6c 100755
  }
  
  void AsusSMC::toggleALS(bool state) {
-@@ -607,9 +1310,23 @@ void AsusSMC::toggleBatteryConservativeMode(bool state) {
+@@ -607,9 +1352,23 @@ void AsusSMC::toggleBatteryConservativeMode(bool state) {
          return;
      }
  
@@ -1036,7 +1128,7 @@ index c3c3fc5..3ac2a6c 100755
          DBGLOG("batt", "Battery conservative mode is %s", state ? "enabled" : "disabled");
          setProperty("BatteryConservativeMode", state);
      }
-@@ -644,44 +1361,44 @@ int AsusSMC::findBacklightEntry() {
+@@ -644,44 +1403,44 @@ int AsusSMC::findBacklightEntry() {
          return 1;
      }
  
@@ -1089,7 +1181,7 @@ index c3c3fc5..3ac2a6c 100755
          if (checkBacklightEntry()) {
              return 1;
          }
-@@ -758,17 +1475,25 @@ void AsusSMC::registerNotifications() {
+@@ -758,17 +1517,25 @@ void AsusSMC::registerNotifications() {
      auto *key = OSSymbol::withCString(kDeliverNotifications);
      auto *propertyMatch = propertyMatching(key, kOSBooleanTrue);
  
@@ -1118,7 +1210,7 @@ index c3c3fc5..3ac2a6c 100755
                                                 this,
                                                 0, 10000);
  
-@@ -776,20 +1501,35 @@ void AsusSMC::registerNotifications() {
+@@ -776,20 +1543,35 @@ void AsusSMC::registerNotifications() {
      propertyMatch->release();
  }
  
@@ -1133,17 +1225,17 @@ index c3c3fc5..3ac2a6c 100755
 +    _notificationServices->setObject(newService);
 +    setProperty("NotificationServiceCount", _notificationServices->getCount(), 32);
 +}
- 
--    if (notifier == _terminateNotify) {
--        SYSLOG("notify", "Notification consumer terminated: %s", newService->getName());
--        _notificationServices->removeObject(newService);
++
 +void AsusSMC::removeNotificationServiceGated(IOService *newService) {
 +    if (!newService) return;
 +    SYSLOG("notify", "Notification consumer terminated: %s", newService->getName());
 +    _notificationServices->removeObject(newService);
 +    setProperty("NotificationServiceCount", _notificationServices->getCount(), 32);
 +}
-+
+ 
+-    if (notifier == _terminateNotify) {
+-        SYSLOG("notify", "Notification consumer terminated: %s", newService->getName());
+-        _notificationServices->removeObject(newService);
 +bool AsusSMC::publishNotificationHandler(void *refCon, IOService *newService, IONotifier *notifier) {
 +    auto self = static_cast<AsusSMC *>(refCon);
 +    if (self && self->command_gate) {
@@ -1164,7 +1256,7 @@ index c3c3fc5..3ac2a6c 100755
      return true;
  }
  
-@@ -809,8 +1549,6 @@ void AsusSMC::dispatchMessage(int message, void *data) {
+@@ -809,8 +1591,6 @@ void AsusSMC::dispatchMessage(int message, void *data) {
  }
  
  void AsusSMC::registerVSMC() {
@@ -1173,7 +1265,7 @@ index c3c3fc5..3ac2a6c 100755
      ALSSensor sensor {ALSSensor::Type::Unknown7, true, 6, false};
      ALSSensor noSensor {ALSSensor::Type::NoSensor, false, 0, false};
      SMCALSValue::Value emptyValue;
-@@ -861,7 +1599,7 @@ void AsusSMC::registerVSMC() {
+@@ -861,7 +1641,7 @@ void AsusSMC::registerVSMC() {
          0, SmcKeyTypeFpe2, new F0Ac(&currentFanSpeed),
          SMC_KEY_ATTRIBUTE_READ | SMC_KEY_ATTRIBUTE_FUNCTION));
  
@@ -1182,7 +1274,7 @@ index c3c3fc5..3ac2a6c 100755
      lilu_os_strncpy(desc.strFunction, "System Fan", DiagFunctionStrLen);
  
      VirtualSMCAPI::addKey(KeyF0ID, vsmcPlugin.data, VirtualSMCAPI::valueWithData(
-@@ -875,6 +1613,9 @@ void AsusSMC::registerVSMC() {
+@@ -875,6 +1655,9 @@ void AsusSMC::registerVSMC() {
      }
  
      qsort(const_cast<VirtualSMCKeyValue *>(vsmcPlugin.data.data()), vsmcPlugin.data.size(), sizeof(VirtualSMCKeyValue), VirtualSMCKeyValue::compare);
@@ -1192,7 +1284,7 @@ index c3c3fc5..3ac2a6c 100755
  }
  
  bool AsusSMC::vsmcNotificationHandler(void *sensors, void *refCon, IOService *vsmc, IONotifier *notifier) {
-@@ -889,8 +1630,12 @@ bool AsusSMC::vsmcNotificationHandler(void *sensors, void *refCon, IOService *vs
+@@ -889,8 +1672,12 @@ bool AsusSMC::vsmcNotificationHandler(void *sensors, void *refCon, IOService *vs
              self->poller = IOTimerEventSource::timerEventSource(self, [](OSObject *object, IOTimerEventSource *sender) {
                  auto ls = OSDynamicCast(AsusSMC, object);
                  if (ls) {
@@ -1205,7 +1297,7 @@ index c3c3fc5..3ac2a6c 100755
                  }
              });
  
-@@ -909,6 +1654,8 @@ bool AsusSMC::vsmcNotificationHandler(void *sensors, void *refCon, IOService *vs
+@@ -909,6 +1696,8 @@ bool AsusSMC::vsmcNotificationHandler(void *sensors, void *refCon, IOService *vs
                  return false;
              }
  
@@ -1215,7 +1307,7 @@ index c3c3fc5..3ac2a6c 100755
          } else if (ret != kIOReturnUnsupported) {
              SYSLOG("atk", "Plugin submission failure %X", ret);
 diff --git a/AsusSMC/AsusSMC.hpp b/AsusSMC/AsusSMC.hpp
-index 0c69ddb..a2ce99b 100644
+index 0c69ddb..f273fd5 100644
 --- a/AsusSMC/AsusSMC.hpp
 +++ b/AsusSMC/AsusSMC.hpp
 @@ -10,6 +10,7 @@
@@ -1240,7 +1332,21 @@ index 0c69ddb..a2ce99b 100644
      void toggleALS(bool state);
      void toggleBatteryConservativeMode(bool state);
      void displayOff();
-@@ -103,6 +107,25 @@ private:
+@@ -93,6 +97,13 @@ private:
+     static constexpr uint8_t NOTIFY_BRIGHTNESS_DOWN_MIN = 0x20;
+     static constexpr uint8_t NOTIFY_BRIGHTNESS_DOWN_MAX = 0x2F;
+ 
++    // The native 16-bit PWM curve starts at 0, so macOS lets the Fn
++    // brightness-down key reach a level that switches the backlight fully off.
++    // Windows/Intel clamp to the VBT minimum (one step above off) instead.
++    // Stop one level earlier to keep the panel minimally visible, exactly like
++    // the Windows behaviour. Level 1 maps to the 655/65535 entry of the curve.
++    static constexpr uint32_t PANEL_BRIGHTNESS_MIN_LEVEL {1};
++
+     char wmi_method[5];
+     int wmi_parse_guid(const char *in, char *out);
+     int wmi_evaluate_method(uint32_t method_id, uint32_t arg0, uint32_t arg1);
+@@ -103,10 +114,30 @@ private:
      void initATKDevice();
      void initALSDevice();
      void initEC0Device();
@@ -1266,7 +1372,17 @@ index 0c69ddb..a2ce99b 100644
      void initBattery();
      void initVirtualKeyboard();
  
-@@ -139,6 +162,47 @@ private:
+     void startATKDevice();
++    void readKeyboardBacklightDirection();
+     
+     bool refreshALS(bool post);
+     bool refreshFan();
+@@ -135,10 +166,52 @@ private:
+ 
+     bool directACPImessaging {false};
+     bool hasKeyboardBacklight {false};
++    _Atomic(bool) keyboardBacklightDimming = ATOMIC_VAR_INIT(false);
+     bool isALSEnabled {true};
      bool isTouchpadEnabled {true};
      bool isPanelBackLightOn {true};
      bool isTACHAvailable {false};
@@ -1314,7 +1430,7 @@ index 0c69ddb..a2ce99b 100644
      bool isBatteryRSOCAvailable {false};
  
      uint32_t panelBrightnessLevel {16};
-@@ -156,8 +220,10 @@ private:
+@@ -156,8 +229,10 @@ private:
      IONotifier *_terminateNotify {nullptr};
      OSSet *_notificationServices {nullptr};
      void registerNotifications(void);
@@ -1351,7 +1467,7 @@ index 0000000..bee170d
 +    "x1405za", "ASUS X1405ZA / A1405ZA", 0x00110013,
 +    0x00110019, 0x00120057, 0x00100023, 0x00050021,
 +    0x00040017, 0x00060079,
-+    false, 40, true
++    false, 30, true
 +};
 +// Match the cached firmware's actual method wiring, not a spoofed Mac SMBIOS.
 +// These AML sequences come from the verified X1405ZA/A1405ZA DSDT.
@@ -1396,10 +1512,10 @@ index 0000000..bee170d
 +}
 diff --git a/DEVICE-SETTINGS.md b/DEVICE-SETTINGS.md
 new file mode 100644
-index 0000000..8503d00
+index 0000000..60b5d64
 --- /dev/null
 +++ b/DEVICE-SETTINGS.md
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,176 @@
 +# AsusSMC device settings — ASUS Control 1.2.6
 +
 +Based on `hieplpvip/AsusSMC` commit
@@ -1558,7 +1674,10 @@ index 0000000..8503d00
 +- ALS: existing `ALS0._ALI` via `ATKD.ALSS`, matching the verified DSDT.
 +- Panel backlight: the Fn display-off helper resolves
 +  `IOService:/AppleACPIPlatformExpert/PC00@0/...`, matching the verified
-+  `_SB.PC00` root. No `PCI0` path is used on this profile.
++  `_SB.PC00` root. No `PCI0` path is used on this profile. Fn brightness-down
++  stops at level 1 instead of 0: the native 16-bit PWM curve maps level 0 to a
++  fully off backlight, while firmware/Windows keep the VBT minimum
++  (655/65535) visible at the lowest step.
 +
 +User-space policy restricts Performance to AC + battery >40% and Full Speed to
 +AC with more than 40% battery. The agent falls back to Standard when

@@ -59,8 +59,17 @@ int main(void) { @autoreleasepool {
         @"FnLockAvailable":@YES,@"FnLockHotkeys":@YES,@"ChargeLimitAvailable":@YES,@"BatteryCareAvailable":@YES} mutableCopy];
     systemState=[@{@"PowerSourceKnown":@YES,@"ACPower":@YES,@"BatteryKnown":@YES,@"BatteryPercent":@75}mutableCopy];
     commands=[NSMutableArray array];NSMutableDictionary *p=[AsusDefaultPreferences()mutableCopy],*state=[NSMutableDictionary dictionary];
-    p[@"FanManaged"]=@YES;p[@"ManualProfile"]=@2;p[@"FnManaged"]=@YES;p[@"FnHotkeys"]=@NO;
     AsusDeviceEnvironment *environment=[[AsusDeviceEnvironment alloc]init];NSError *error=nil;
+    // The default install applies 15 W sustained / 55 W peak through the same
+    // family path used by the login helper.
+    hardware[@"CPUPowerLimitAvailable"]=@YES;hardware[@"CPUPL1Watts"]=@50;hardware[@"CPUPL2Watts"]=@55;
+    assert(AsusApplyPolicyFamily(p,@"CPUIntent",environment,state,&error));
+    assert([commands isEqual:@[@"cpu:15:55"]] && [state[@"CPUIntent"]isEqual:AsusCPUContext(p,hardware)]);
+    assert([hardware[@"CPUPL1Watts"]isEqual:@15] && [hardware[@"CPUPL2Watts"]isEqual:@55]);
+    [commands removeAllObjects];
+    // The rest of this fixture isolates fan/Fn/charge transitions; CPU keeps its
+    // own check above and stays enabled by default in the shipped app.
+    p[@"FanManaged"]=@YES;p[@"ManualProfile"]=@2;p[@"FnManaged"]=@YES;p[@"FnHotkeys"]=@NO;p[@"CPUManaged"]=@NO;
     assert(AsusApplyPolicyFamily(p,@"ThermalIntent",environment,state,&error));
     assert([commands isEqual:@[@9]] && !state[@"FnIntent"] && !state[@"ChargeIntent"]);
     assert([hardware[@"ThermalProfile"] isEqual:@2]);
@@ -91,13 +100,18 @@ int main(void) { @autoreleasepool {
     p[@"ManualProfile"]=@2;
     assert(AsusApplyPolicyFamily(p,@"ThermalIntent",environment,state,&error));
     NSUInteger count=commands.count;
+    // On AC, Performance stays active regardless of the charge level.
     systemState[@"BatteryPercent"]=@40;
     assert(!background(p,environment,state,&error));
     assert(commands.count==count && [p[@"ManualProfile"]isEqual:@2]);
-    systemState[@"BatteryPercent"]=@39.9;
+    systemState[@"BatteryPercent"]=@10;
+    assert(!background(p,environment,state,&error));
+    assert(commands.count==count && [p[@"ManualProfile"]isEqual:@2]);
+    // AC loss retires Performance and the retired preference is not restored.
+    systemState[@"ACPower"]=@NO;systemState[@"BatteryPercent"]=@75;
     assert(!background(p,environment,state,&error));
     assert([commands.lastObject isEqual:@7] && [p[@"ManualProfile"]isEqual:@0]);
-    count=commands.count;systemState[@"BatteryPercent"]=@75;
+    count=commands.count;systemState[@"ACPower"]=@YES;
     assert(!background(p,environment,state,&error) && commands.count==count);
     // A fresh manual choice is valid in this boot; another boot resets it.
     p[@"FnManaged"]=@NO;[state removeObjectForKey:@"FailedFamilies"];

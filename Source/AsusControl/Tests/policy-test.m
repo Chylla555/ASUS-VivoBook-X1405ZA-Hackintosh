@@ -3,6 +3,8 @@
 static NSDictionary *action(NSArray *items,NSString *kind) {for(NSDictionary *a in items)if([a[@"Kind"]isEqual:kind])return a;return nil;}
 int main(void) { @autoreleasepool {
     NSMutableDictionary *p=[AsusDefaultPreferences()mutableCopy];
+    assert([p[@"CPUManaged"] boolValue] && [p[@"CPUSustainedWatts"] integerValue]==15 && [p[@"CPUPeakWatts"] integerValue]==55);
+    p[@"CPUManaged"]=@NO;
     NSMutableDictionary *h=[@{@"DeviceControlAllowed":@YES,@"ChargeLimitAvailable":@YES,@"BatteryCareAvailable":@YES,
         @"ThermalProfileValid":@YES,@"ThermalProfile":@0,@"FanRequestedMode":@0,@"FnLockAvailable":@YES,@"FnLockHotkeys":@YES,
         @"KeyboardReadingValid":@YES,@"KeyboardControlAvailable":@YES,@"KeyboardPercent":@67} mutableCopy];
@@ -18,8 +20,9 @@ int main(void) { @autoreleasepool {
     p[@"ChargeLimit"]=@100;
     assert(!AsusNeedsAgent(p));
     assert([action(AsusPolicyActions(p,h,s,@{},1000),@"device")[@"Value"]isEqual:@14]);
-    // CPU package limits are opt-in and use one packed PL1/PL2 action.
-    assert(!AsusNeedsAgent(AsusDefaultPreferences()));
+    // CPU package limits are managed from the first install (15 W / 55 W) and
+    // use one packed PL1/PL2 action.
+    assert(AsusNeedsAgent(AsusDefaultPreferences()));
     p[@"CPUManaged"]=@YES;p[@"CPUSustainedWatts"]=@20;p[@"CPUPeakWatts"]=@45;
     assert(AsusNeedsAgent(p));
     h[@"CPUPowerLimitAvailable"]=@YES;h[@"CPUPL1Watts"]=@15;h[@"CPUPL2Watts"]=@55;h[@"DriverSessionID"]=@"cpu:1";
@@ -58,37 +61,49 @@ int main(void) { @autoreleasepool {
     p=[AsusDefaultPreferences()mutableCopy];p[@"FanManaged"]=@YES;p[@"ManualProfile"]=@2;
     assert(AsusEffectiveProfile(p,s)==2);
     assert([action(AsusPolicyActions(p,h,s,@{},1000),@"device")[@"Value"]isEqual:@9]);
-    s[@"BatteryPercent"]=@40;assert(AsusEffectiveProfile(p,s)==0);
+    // On AC, Full Speed and Performance stay available at any charge level.
+    s[@"BatteryPercent"]=@40;assert(AsusEffectiveProfile(p,s)==2);
+    s[@"BatteryPercent"]=@1;assert(AsusEffectiveProfile(p,s)==2);
     s[@"BatteryPercent"]=@75;s[@"ACPower"]=@NO;assert(AsusEffectiveProfile(p,s)==0);
     p[@"ManualProfile"]=@3;assert(AsusEffectiveProfile(p,s)==0);
     s[@"ACPower"]=@YES;assert(AsusEffectiveProfile(p,s)==3);
-    s[@"BatteryPercent"]=@40;assert(AsusEffectiveProfile(p,s)==0);
-    s[@"BatteryPercent"]=@39;assert(AsusEffectiveProfile(p,s)==0);
-    s[@"BatteryPercent"]=@40.1;assert(AsusEffectiveProfile(p,s)==3);
-    s[@"BatteryKnown"]=@NO;assert(AsusEffectiveProfile(p,s)==0);
+    s[@"BatteryPercent"]=@40;assert(AsusEffectiveProfile(p,s)==3);
+    s[@"BatteryPercent"]=@1;assert(AsusEffectiveProfile(p,s)==3);
+    s[@"BatteryKnown"]=@NO;assert(AsusEffectiveProfile(p,s)==3);
     s[@"BatteryKnown"]=@YES;s[@"PowerSourceKnown"]=@NO;assert(AsusEffectiveProfile(p,s)==0);
     s[@"PowerSourceKnown"]=@YES;s[@"BatteryPercent"]=@75;
+    // On battery, Performance needs more than 30%.
+    p[@"ManualProfile"]=@2;s[@"ACPower"]=@NO;s[@"PerformanceOnBattery"]=@YES;
+    s[@"BatteryPercent"]=@31;assert(AsusEffectiveProfile(p,s)==2);
+    s[@"BatteryPercent"]=@29.9;assert(AsusEffectiveProfile(p,s)==0);
+    s[@"PerformanceOnBattery"]=@NO;
     // Manual Performance expires after reboot or eligibility loss. Old auto
     // preferences cannot restore it when power returns.
     p[@"ManualProfile"]=@2;p[@"AutoPerformanceOnAC"]=@YES;
     h[@"BootSessionID"]=@"boot-a";h[@"ThermalProfile"]=@2;
     NSDictionary *session=@{@"FanBootSessionID":@"boot-a"};
-    s[@"ACPower"]=@YES;s[@"BatteryPercent"]=@40;s[@"PerformanceActive"]=@YES;
+    s[@"ACPower"]=@YES;s[@"BatteryPercent"]=@10;s[@"PerformanceActive"]=@YES;
     assert(AsusEffectiveProfile(p,s)==2);
     assert([AsusFanSessionPreferences(p,h,s,session)[@"ManualProfile"]intValue]==2);
-    s[@"BatteryPercent"]=@39.9;
+    // A battery drop below 30% retires Performance; AC never does.
+    h[@"PerformanceOnBattery"]=@YES;s[@"PerformanceOnBattery"]=@YES;
+    s[@"ACPower"]=@NO;s[@"BatteryPercent"]=@31;
+    assert([AsusFanSessionPreferences(p,h,s,session)[@"ManualProfile"]intValue]==2);
+    s[@"BatteryPercent"]=@29.9;
     NSDictionary *expired=AsusFanSessionPreferences(p,h,s,session);
     assert([expired[@"ManualProfile"]intValue]==0 && !expired[@"AutoPerformanceOnAC"]);
-    s[@"BatteryPercent"]=@75;
+    s[@"ACPower"]=@YES;s[@"BatteryPercent"]=@75;
     assert([AsusFanSessionPreferences(expired,h,s,session)[@"ManualProfile"]intValue]==0);
     assert([AsusFanSessionPreferences(p,h,s,@{@"FanBootSessionID":@"previous-boot"})[@"ManualProfile"]intValue]==0);
     assert([AsusFanSessionPreferences(p,h,s,@{})[@"ManualProfile"]intValue]==0);
+    // AC loss still retires Performance when the hardware disallows it on battery.
+    h[@"PerformanceOnBattery"]=@NO;s[@"PerformanceOnBattery"]=@NO;
     s[@"ACPower"]=@NO;
     expired=AsusFanSessionPreferences(p,h,s,session);
     s[@"ACPower"]=@YES;
     assert([AsusFanSessionPreferences(expired,h,s,session)[@"ManualProfile"]intValue]==0);
     [s removeObjectForKey:@"PerformanceActive"];
-    p=[AsusDefaultPreferences()mutableCopy];p[@"FnManaged"]=@YES;p[@"FnHotkeys"]=@NO;
+    p=[AsusDefaultPreferences()mutableCopy];p[@"FnManaged"]=@YES;p[@"FnHotkeys"]=@NO;p[@"CPUManaged"]=@NO;
     assert([action(AsusPolicyActions(p,h,s,@{},1000),@"device")[@"Value"]isEqual:@4]);
     h[@"FnLockHotkeys"]=@NO;
     // A matching mirror alone cannot substitute for sending the selection.

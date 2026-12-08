@@ -104,12 +104,9 @@
         preferences[@"FnHotkeys"] = _hardware[@"FnLockHotkeys"];
     if (![preferences[@"FanManaged"] boolValue])
         preferences[@"ManualProfile"] = [_hardware[@"FanRequestedMode"] integerValue] == 1 ? @3 : _hardware[@"ThermalProfile"] ?: @0;
-    // Until the user opts into CPU limits, show the firmware's actual PL1/PL2
-    // rather than fixed defaults. Once managed, the saved targets stay visible.
-    if (![preferences[@"CPUManaged"] boolValue]) {
-        if (_hardware[@"CPUPL1Watts"]) preferences[@"CPUSustainedWatts"] = _hardware[@"CPUPL1Watts"];
-        if (_hardware[@"CPUPL2Watts"]) preferences[@"CPUPeakWatts"] = _hardware[@"CPUPL2Watts"];
-    }
+    // A fresh install shows the policy defaults: 15 W sustained / 55 W peak.
+    // Do not replace them with the firmware's current PL1; doing so made the
+    // first launch display the much higher firmware value instead.
     NSString *message = @""; BOOL failed = NO, loading = _busy;
     if (_lastError.length) { message = _lastError; failed = YES; }
     else if (_busy) loading = YES;

@@ -53,7 +53,7 @@ static BOOL applyOne(NSDictionary *p,NSString *family,BOOL foreground,NSDictiona
     if(([family isEqual:@"all"] || [family isEqual:@"CPUIntent"]) && [p[@"CPUManaged"] boolValue] && ![hardware[@"CPUPowerLimitAvailable"] boolValue])
         unavailable=@"The CPU power-limit interface is unavailable with the current driver or the package limit is locked.";
     if(fan && foreground && [family isEqual:@"ThermalIntent"] && AsusEffectiveProfile(p,system)!=[p[@"ManualProfile"] integerValue])
-        unavailable=@"This profile is unavailable on the power source macOS currently reports. Full Speed and Performance require AC power and more than 40% battery.";
+        unavailable=@"This profile is unavailable on the power source macOS currently reports. On AC power Full Speed and Performance are always available; on battery, Performance needs more than 30% battery.";
     if(unavailable) { if(error)*error=[NSError errorWithDomain:@"com.samuelnotfound.AsusControl.Policy" code:4 userInfo:@{NSLocalizedDescriptionKey:unavailable}];return NO; }
     NSMutableDictionary *decisionState=[state mutableCopy];
     // A deliberate Fn selection/retry must reach firmware even if its status

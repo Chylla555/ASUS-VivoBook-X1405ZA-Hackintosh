@@ -13,7 +13,7 @@ preference pane.
 | Control | What it does |
 | --- | --- |
 | **Performance · Standard · Whisper** | Choose how firmware balances cooling and fan noise. |
-| **Full Speed** | Override the selected profile on AC power with more than 40% battery. |
+| **Full Speed** | Override the selected profile whenever AC power is connected. |
 | **Live fan speed** | View the current RPM. |
 | **Battery charge limit** | Limit charging to 60%, 80% or 100% to help preserve battery health. |
 | **CPU power limits** | Set the sustained (PL1) and peak (PL2) package watt limits and read the package temperature. |
@@ -23,9 +23,11 @@ preference pane.
 | **Camera key** | F10 drives the camera indicator LED; this firmware has no camera power control. |
 | **Keyboard backlight** | Turn the light off after inactivity and restore it when you return. |
 
-Performance requires **AC power and more than 40% battery**. It returns to
-Standard after a restart, unplugging, or a drop below 40%. Select Performance
-again when needed. Firmware regulates fan speed within each profile.
+On AC power, **Full Speed and Performance are always available** regardless of
+the battery level. On battery, Performance requires more than 30% where the
+hardware supports it. Performance returns to Standard after a restart,
+unplugging, or a drop below 30% on battery. Firmware regulates fan speed within
+each profile.
 
 The charge limit is applied through the firmware's ASUS WMI/EC interface. The
 firmware acknowledges the request but does not report the active limit; the
@@ -96,7 +98,6 @@ It unloads the login agent, deletes its LaunchAgent job and the pane from
 `settings.json`, or `--dry-run` to preview. `AsusSMC.kext` in EFI is never
 modified.
 
-
 ## Versioning
 
 [VERSION](VERSION) is the release version for the **pane, CLI and login helper**.
@@ -105,9 +106,5 @@ pins the driver source and interface revision. The app and driver numbers do
 not need to match.
 
 [Developer guide](DEVELOPMENT.md) · [AsusSMC](https://github.com/hieplpvip/AsusSMC)
-
-## Credits 
-
-[samuelnotfound](https://github.com/samuelnotfound/Asus-X1605VA-Hackintosh-Tahoe/tree/main/Projects/ASUS/AsusControl)
 
 [License](LICENSE)

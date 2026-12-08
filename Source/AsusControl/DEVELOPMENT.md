@@ -134,7 +134,7 @@ false timeout. CLI command paths also take the lock. The boot/session identity
 comes from `kern.bootsessionuuid`, never the microsecond field of
 `kern.boottime`: a clock adjustment changes that field and would make the agent
 reapply charge and reset policies as if the driver had reloaded. Performance
-resets to Standard after a new boot, AC loss or low battery; the retired
+resets to Standard after a new boot, AC loss or a drop below 30% on battery; the retired
 preference is not restored on reconnect.
 Fn commands and status are normalized for the known firmware's inverted mapping.
 Its stale Fn mirror is kept in diagnostics separately from accepted mode state.

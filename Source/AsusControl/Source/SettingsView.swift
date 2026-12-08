@@ -29,13 +29,15 @@ private final class SettingsModel: ObservableObject {
     }
     func profileAllowed(_ profile: Int, onAC: Bool? = nil) -> Bool {
         let ac = onAC ?? flag(system,"ACPower")
-        if profile == 3 { return flag(system,"PowerSourceKnown") && ac && flag(system,"BatteryKnown") && ((system["BatteryPercent"] as? NSNumber)?.doubleValue ?? 0) > 40 }
+        // On AC, Full Speed and Performance are always available.
+        if profile == 3 { return flag(system,"PowerSourceKnown") && ac }
         if profile != 2 { return true }
         if !ac && !flag(hardware,"PerformanceOnBattery") { return false }
         // Configuring an AC policy is allowed on battery; it will apply only
         // when the power and battery restrictions are satisfied.
         if onAC != nil { return true }
-        let minimum = (hardware["PerformanceMinimumBattery"] as? NSNumber)?.intValue ?? 40
+        if ac { return true }
+        let minimum = (hardware["PerformanceMinimumBattery"] as? NSNumber)?.intValue ?? 30
         return flag(system,"PowerSourceKnown") && (minimum == 0 || flag(system,"BatteryKnown") && ((system["BatteryPercent"] as? NSNumber)?.doubleValue ?? 0) > Double(minimum))
     }
 }
@@ -117,7 +119,7 @@ private struct SettingsScreen: View {
                     }
                 }.listRowInsets(EdgeInsets(top:0,leading:0,bottom:0,trailing:0)).listRowBackground(Color.clear)
             } header: { Text("Fan Profile") } footer: {
-                Text("Full Speed and Performance modes require AC power and more than 40% battery.")
+                Text("Full Speed and Performance are always available on AC power. On battery, Performance requires more than 30% battery.")
                     .fixedSize(horizontal:false,vertical:true)
             }
             Section {
@@ -180,7 +182,7 @@ private struct SettingsScreen: View {
             }
         } header: { Text("CPU Power") } footer: {
             VStack(alignment: .leading, spacing: 4) {
-                Text("PL1 is the sustained package limit and PL2 the short-term peak. Values are written directly to the Intel RAPL package register and re-applied after wake. Intel rates this i3-1215U at 15 W base and 55 W maximum turbo power; the peak is raised automatically if it would fall below the sustained limit.")
+                Text("PL1 is the sustained package limit and PL2 the short-term peak. Values are written directly to the Intel RAPL package register and re-applied after wake. The peak is raised automatically if it would fall below the sustained limit.")
                 if model.flag(hardware, "CPUPowerLimitLocked") {
                     Text("This firmware has locked the package limits, so they cannot be changed.")
                 } else if model.flag(hardware, "CPUPowerLimitChecked") && !available {

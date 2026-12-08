@@ -5,7 +5,9 @@ NSDictionary *AsusDefaultPreferences(void) {
     return @{@"FanManaged":@NO, @"ManualProfile":@0,
         @"FnManaged":@NO, @"FnHotkeys":@YES,
         @"ChargeLimit":@100,
-        @"CPUManaged":@NO, @"CPUSustainedWatts":@15, @"CPUPeakWatts":@55,
+        // CPU limits are managed from the first install: 15 W sustained and
+        // 55 W peak. The firmware's higher PL1 must not become the default.
+        @"CPUManaged":@YES, @"CPUSustainedWatts":@15, @"CPUPeakWatts":@55,
         @"BacklightSleepMode":@0, @"BacklightTimeout":@60};
 }
 BOOL AsusChargeLimitManaged(NSDictionary *p) {
@@ -46,13 +48,18 @@ NSInteger AsusEffectiveProfile(NSDictionary *p, NSDictionary *system) {
     if (profile < 0 || profile > 3) return 0;
     // This is a capability of the current hardware profile, not every ASUS.
     if (!ac && profile == 2 && ![system[@"PerformanceOnBattery"] boolValue]) return 0;
-    if (profile == 3 && (!ac || ![system[@"PowerSourceKnown"] boolValue] || ![system[@"BatteryKnown"] boolValue] || [system[@"BatteryPercent"] doubleValue] <= 40)) return 0;
-    NSInteger minimum = system[@"PerformanceMinimumBattery"] ? [system[@"PerformanceMinimumBattery"] integerValue] : 40;
-    if (profile == 2 && minimum > 0) {
-        BOOL active = [system[@"PerformanceActive"] boolValue];
-        if (![system[@"BatteryKnown"] boolValue]) return active ? 2 : 0;
-        double percent = [system[@"BatteryPercent"] doubleValue];
-        if (percent < minimum || (percent == minimum && !active)) return 0;
+    // Full Speed only needs AC. On AC, no battery level blocks it.
+    if (profile == 3 && (!ac || ![system[@"PowerSourceKnown"] boolValue])) return 0;
+    // Performance is always available on AC; on battery it needs the hardware
+    // minimum, which is 30% for this firmware.
+    if (profile == 2 && !ac) {
+        NSInteger minimum = system[@"PerformanceMinimumBattery"] ? [system[@"PerformanceMinimumBattery"] integerValue] : 30;
+        if (minimum > 0) {
+            BOOL active = [system[@"PerformanceActive"] boolValue];
+            if (![system[@"BatteryKnown"] boolValue]) return active ? 2 : 0;
+            double percent = [system[@"BatteryPercent"] doubleValue];
+            if (percent < minimum || (percent == minimum && !active)) return 0;
+        }
     }
     return profile;
 }
@@ -68,9 +75,11 @@ NSDictionary *AsusFanSessionPreferences(NSDictionary *p, NSDictionary *h, NSDict
     BOOL restarted = boot && ![state[@"FanBootSessionID"] isEqual:boot];
     BOOL unplugged = [system[@"PowerSourceKnown"] boolValue] && ![system[@"ACPower"] boolValue] &&
         ![h[@"PerformanceOnBattery"] boolValue];
-    double minimum = h[@"PerformanceMinimumBattery"] ? [h[@"PerformanceMinimumBattery"] doubleValue] : 40;
+    double minimum = h[@"PerformanceMinimumBattery"] ? [h[@"PerformanceMinimumBattery"] doubleValue] : 30;
     double percent = [system[@"BatteryPercent"] doubleValue];
-    BOOL low = minimum > 0 && [system[@"BatteryKnown"] boolValue] &&
+    BOOL onBattery = [system[@"PowerSourceKnown"] boolValue] && ![system[@"ACPower"] boolValue];
+    // On AC the selected Performance policy is never retired for charge level.
+    BOOL low = onBattery && minimum > 0 && [system[@"BatteryKnown"] boolValue] &&
         (percent < minimum || (percent == minimum && !performanceActive(h)));
     // Retire the preference, rather than temporarily overriding it and later
     // restoring Performance on reconnect. This runs in the user session only.
