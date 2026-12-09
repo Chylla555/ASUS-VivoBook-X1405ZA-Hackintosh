@@ -42,19 +42,19 @@ An OpenCore EFI and macOS compatibility project built for the ASUS VivoBook.
 | Component | Status | Details |
 |:--|:--:|:--|
 | Graphics QE/CI & Metal 2 Acceleration | ✅ | WhateverXe 0.8.5 |
-| Brightness Control | ✅ | AsusSMC + PNLF UID `0x13` |
-| Sleep / Wake | ✅ | Test with 12-hour sleep/wake and open/close display panel |
+| Brightness Control | ✅ | Improve for smoother screen brightness control via the F4 and F5 keys, as well as the brightness slider. |
+| Sleep / Wake | ✅ | Test with 12-hour Sleep/Wake and open/close display panel |
 | CPU Power Management | ✅ | Hybrid topology support |
 | CPU Power & Fan Speed | ✅ | AsusSMC + ASUS Control |
-| Internal Speakers & 3.5 mm Jack | ✅ | AppleALC + SimpleHDA `alcid=15` |
-| Internal Mic | ✅ | LED indicator functions for the F9 mute button |
+| Internal Speakers & 3.5 mm Jack | ✅ |Realtek ALC256, AppleALC + SimpleHDA `alcid=15` |
+| Internal Mic | ✅ | F9 for silent function (mute) with LED indicator |
 | Wi-Fi, Bluetooth & AirDrop | ✅ | ForbiddenItlwm + IntelBluetoothFirmware |
-| HDMI Output | ✅ | Working Test & Auto-reconnect after sleep/wake |
-| I2C Touchpad (Multi-Gesture) | ✅ | VoodooI2C 2.9.1 Native APIC mode `0x28 < 0x2F` |
-| Battery Indicator & Charge Limit | ✅ | 60% / 80% / 100% via AsusSMC + ASUS Control |
+| HDMI Output | ✅ | Working Test & Auto-reconnect after Sleep/Wake |
+| I2C Touchpad (Multi-Gesture) | ✅ | VoodooI2C 2.9.1, APIC `0x28 < 0x2F` & GPIO `0x142`, Sleep/Wake |
+| Battery Indicator & Charge Limit | ✅ | F12, 60% / 80% / 100% via AsusSMC + ASUS Control |
 | Keyboard Backlight & Fn Keys | ✅ | Fn+Esc (lock), F1–F12 via AsusSMC + ASUS Control |
 | Camera | ✅ | UVC WebCam |
-| USB Ports | ✅ | All USB Port Working |
+| USB Ports | ✅ | Intel USB Maphed |
 
 ### Not Working
 
@@ -73,11 +73,11 @@ An OpenCore EFI and macOS compatibility project built for the ASUS VivoBook.
 
 | macOS | EFI |
 |:--|:--|
-| Tahoe 26 | [EFI-Tahoe.zip](https://github.com/Chylla555/ASUS-VivoBook-X1405ZA-Hackintosh/releases/download/2.0/EFI-Tahoe.zip) |
+| Tahoe 26 | [EFI-Tahoe.zip](https://github.com/Chylla555/ASUS-VivoBook-X1405ZA-Hackintosh/releases/download/3.0/EFI-Tahoe.zip) |
 
 ## Post Install
 
-[Download](https://github.com/Chylla555/ASUS-VivoBook-X1405ZA-Hackintosh/releases/download/2.0/Post-Install.zip) extract EFI, then place it on the Flash Drive in the EFI Volume & add on the Flash Drive [AutoPkg-Assets.pkg](https://github.com/b00t0x/WhateverXe-Graphics/releases/download/v0.4.5/AutoPkg-Assets.pkg) like Install macOS Tahoe/Library/Packages/AutoPkg-Assets.pkg [Complete guide](https://github.com/b00t0x/WhateverXe-Graphics#automatic-installation-before-setup-assistant)
+[Download](https://github.com/Chylla555/ASUS-VivoBook-X1405ZA-Hackintosh/releases/download/3.0/Post-Install.zip) extract EFI, then place it on the Flash Drive in the EFI Volume & add on the Flash Drive [AutoPkg-Assets.pkg](https://github.com/b00t0x/WhateverXe-Graphics/releases/download/v0.4.5/AutoPkg-Assets.pkg) like Install macOS Tahoe/Library/Packages/AutoPkg-Assets.pkg [Complete guide](https://github.com/b00t0x/WhateverXe-Graphics#automatic-installation-before-setup-assistant)
 
 ## Documentation
 
@@ -93,3 +93,4 @@ An OpenCore EFI and macOS compatibility project built for the ASUS VivoBook.
 
 </div>
 
+[Credits](CREDITS.md)

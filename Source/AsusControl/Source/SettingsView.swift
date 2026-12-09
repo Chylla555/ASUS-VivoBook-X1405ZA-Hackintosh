@@ -29,16 +29,17 @@ private final class SettingsModel: ObservableObject {
     }
     func profileAllowed(_ profile: Int, onAC: Bool? = nil) -> Bool {
         let ac = onAC ?? flag(system,"ACPower")
-        // On AC, Full Speed and Performance are always available.
-        if profile == 3 { return flag(system,"PowerSourceKnown") && ac }
-        if profile != 2 { return true }
-        if !ac && !flag(hardware,"PerformanceOnBattery") { return false }
+        // Standard and Whisper are always available.
+        if profile != 2 && profile != 3 { return true }
         // Configuring an AC policy is allowed on battery; it will apply only
         // when the power and battery restrictions are satisfied.
         if onAC != nil { return true }
+        if !flag(system,"PowerSourceKnown") { return false }
         if ac { return true }
-        let minimum = (hardware["PerformanceMinimumBattery"] as? NSNumber)?.intValue ?? 30
-        return flag(system,"PowerSourceKnown") && (minimum == 0 || flag(system,"BatteryKnown") && ((system["BatteryPercent"] as? NSNumber)?.doubleValue ?? 0) > Double(minimum))
+        // Enforce 30% even when an older driver still reports a 40% minimum.
+        let minimum = min((hardware["PerformanceMinimumBattery"] as? NSNumber)?.intValue ?? 30, 30)
+        return minimum == 0 || (flag(system,"BatteryKnown") &&
+            ((system["BatteryPercent"] as? NSNumber)?.doubleValue ?? 0) >= Double(minimum))
     }
 }
 private func profileName(_ value: Int) -> String { ["Standard","Whisper","Performance","Full Speed"].indices.contains(value) ? ["Standard","Whisper","Performance","Full Speed"][value] : "Unavailable" }
@@ -119,7 +120,7 @@ private struct SettingsScreen: View {
                     }
                 }.listRowInsets(EdgeInsets(top:0,leading:0,bottom:0,trailing:0)).listRowBackground(Color.clear)
             } header: { Text("Fan Profile") } footer: {
-                Text("Full Speed and Performance are always available on AC power. On battery, Performance requires more than 30% battery.")
+                Text("Full Speed and Performance are available on AC power at any charge level, and on battery at 30% or more.")
                     .fixedSize(horizontal:false,vertical:true)
             }
             Section {
@@ -161,28 +162,28 @@ private struct SettingsScreen: View {
     }
     private var cpuPower: some View {
         let available = model.flag(hardware, "CPUPowerLimitAvailable")
-        let maxWatts = min(max((hardware["CPUPLMaxWatts"] as? NSNumber)?.intValue ?? 55, 5), 55)
+        let maxWatts = 157
         let temperatureValid = model.flag(hardware, "CPUTemperatureValid")
         func watts(_ key: String) -> Binding<Int> {
-            Binding(get: { min(max(model.number(preferences, key), 5), maxWatts) },
+            Binding(get: { min(max(model.number(preferences, key), 15), maxWatts) },
                     set: { model.actions?.changeSetting(key, value: NSNumber(value: $0)) })
         }
         return Section {
             LabeledContent("CPU temperature",
                 value: temperatureValid ? "\(model.number(hardware,"CPUTemperatureCelsius")) °C" : "Unavailable")
             loadingRow("CPUSustainedWatts") {
-                Stepper("Sustained limit: \(watts("CPUSustainedWatts").wrappedValue) W",
-                    value: watts("CPUSustainedWatts"), in: 5...maxWatts)
+                Stepper("Processor Base Power: \(watts("CPUSustainedWatts").wrappedValue) W",
+                    value: watts("CPUSustainedWatts"), in: 15...maxWatts)
                     .disabled(!model.devices || !available)
             }
             loadingRow("CPUPeakWatts") {
-                Stepper("Peak limit: \(watts("CPUPeakWatts").wrappedValue) W",
-                    value: watts("CPUPeakWatts"), in: 5...maxWatts)
+                Stepper("Maximum Turbo Power: \(watts("CPUPeakWatts").wrappedValue) W",
+                    value: watts("CPUPeakWatts"), in: 15...maxWatts)
                     .disabled(!model.devices || !available)
             }
         } header: { Text("CPU Power") } footer: {
             VStack(alignment: .leading, spacing: 4) {
-                Text("PL1 is the sustained package limit and PL2 the short-term peak. Values are written directly to the Intel RAPL package register and re-applied after wake. The peak is raised automatically if it would fall below the sustained limit.")
+                Text("Processor Base Power (PL1) is the sustained package limit and Maximum Turbo Power (PL2) the short-term peak. Both can be set from 15 to 157 W. Values are written directly to the Intel RAPL package register and re-applied after wake. The turbo power is raised automatically if it would fall below the base power.")
                 if model.flag(hardware, "CPUPowerLimitLocked") {
                     Text("This firmware has locked the package limits, so they cannot be changed.")
                 } else if model.flag(hardware, "CPUPowerLimitChecked") && !available {

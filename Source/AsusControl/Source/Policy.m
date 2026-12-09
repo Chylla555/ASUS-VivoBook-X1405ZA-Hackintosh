@@ -5,9 +5,10 @@ NSDictionary *AsusDefaultPreferences(void) {
     return @{@"FanManaged":@NO, @"ManualProfile":@0,
         @"FnManaged":@NO, @"FnHotkeys":@YES,
         @"ChargeLimit":@100,
-        // CPU limits are managed from the first install: 15 W sustained and
-        // 55 W peak. The firmware's higher PL1 must not become the default.
-        @"CPUManaged":@YES, @"CPUSustainedWatts":@15, @"CPUPeakWatts":@55,
+        // CPU limits are managed from the first install: 45 W base power and
+        // 55 W maximum turbo power. The firmware's higher PL1 must not become
+        // the default.
+        @"CPUManaged":@YES, @"CPUSustainedWatts":@45, @"CPUPeakWatts":@55,
         @"BacklightSleepMode":@0, @"BacklightTimeout":@60};
 }
 BOOL AsusChargeLimitManaged(NSDictionary *p) {
@@ -46,19 +47,18 @@ NSInteger AsusEffectiveProfile(NSDictionary *p, NSDictionary *system) {
     BOOL ac = [system[@"ACPower"] boolValue];
     NSInteger profile = [p[@"ManualProfile"] integerValue];
     if (profile < 0 || profile > 3) return 0;
-    // This is a capability of the current hardware profile, not every ASUS.
-    if (!ac && profile == 2 && ![system[@"PerformanceOnBattery"] boolValue]) return 0;
-    // Full Speed only needs AC. On AC, no battery level blocks it.
-    if (profile == 3 && (!ac || ![system[@"PowerSourceKnown"] boolValue])) return 0;
-    // Performance is always available on AC; on battery it needs the hardware
-    // minimum, which is 30% for this firmware.
-    if (profile == 2 && !ac) {
+    // Full Speed and Performance are available on AC at any charge level, and
+    // on battery from the hardware minimum (30% for this firmware) upwards.
+    // They are not limited to AC-only operation.
+    if (profile == 2 || profile == 3) {
+        if (![system[@"PowerSourceKnown"] boolValue]) return 0;
+        if (ac) return profile;
         NSInteger minimum = system[@"PerformanceMinimumBattery"] ? [system[@"PerformanceMinimumBattery"] integerValue] : 30;
+        // Enforce the 30% policy even when an older driver still reports 40%.
+        if (minimum > 30) minimum = 30;
         if (minimum > 0) {
-            BOOL active = [system[@"PerformanceActive"] boolValue];
-            if (![system[@"BatteryKnown"] boolValue]) return active ? 2 : 0;
-            double percent = [system[@"BatteryPercent"] doubleValue];
-            if (percent < minimum || (percent == minimum && !active)) return 0;
+            if (![system[@"BatteryKnown"] boolValue]) return 0;
+            if ([system[@"BatteryPercent"] doubleValue] < minimum) return 0;
         }
     }
     return profile;
@@ -73,17 +73,16 @@ NSDictionary *AsusFanSessionPreferences(NSDictionary *p, NSDictionary *h, NSDict
     if (![p[@"FanManaged"] boolValue] || [p[@"ManualProfile"] integerValue] != 2) return next;
     NSString *boot = h[@"BootSessionID"];
     BOOL restarted = boot && ![state[@"FanBootSessionID"] isEqual:boot];
-    BOOL unplugged = [system[@"PowerSourceKnown"] boolValue] && ![system[@"ACPower"] boolValue] &&
-        ![h[@"PerformanceOnBattery"] boolValue];
     double minimum = h[@"PerformanceMinimumBattery"] ? [h[@"PerformanceMinimumBattery"] doubleValue] : 30;
+    if (minimum > 30) minimum = 30;
     double percent = [system[@"BatteryPercent"] doubleValue];
     BOOL onBattery = [system[@"PowerSourceKnown"] boolValue] && ![system[@"ACPower"] boolValue];
-    // On AC the selected Performance policy is never retired for charge level.
-    BOOL low = onBattery && minimum > 0 && [system[@"BatteryKnown"] boolValue] &&
-        (percent < minimum || (percent == minimum && !performanceActive(h)));
+    // Unplugging no longer retires Performance; only a battery drop below the
+    // minimum does. On AC the charge level never matters.
+    BOOL low = onBattery && minimum > 0 && [system[@"BatteryKnown"] boolValue] && percent < minimum;
     // Retire the preference, rather than temporarily overriding it and later
     // restoring Performance on reconnect. This runs in the user session only.
-    if (restarted || unplugged || low) next[@"ManualProfile"] = @0;
+    if (restarted || low) next[@"ManualProfile"] = @0;
     return next;
 }
 NSString *AsusChargePolicyContext(NSDictionary *p, NSDictionary *h) {
@@ -95,8 +94,8 @@ NSString *AsusFnPolicyContext(NSDictionary *p, NSDictionary *h) {
         h[@"DriverSessionID"] ?: h[@"DriverRegistryEntryID"] ?: @"unknown"];
 }
 NSString *AsusCPUContext(NSDictionary *p, NSDictionary *h) {
-    NSInteger pl1 = MAX(5, MIN(55, [p[@"CPUSustainedWatts"] integerValue]));
-    NSInteger pl2 = MAX(pl1, MIN(55, [p[@"CPUPeakWatts"] integerValue]));
+    NSInteger pl1 = MAX(15, MIN(157, [p[@"CPUSustainedWatts"] integerValue]));
+    NSInteger pl2 = MAX(pl1, MIN(157, [p[@"CPUPeakWatts"] integerValue]));
     return [NSString stringWithFormat:@"cpu:%ld:%ld:driver:%@", (long)pl1, (long)pl2,
         h[@"DriverSessionID"] ?: h[@"DriverRegistryEntryID"] ?: @"unknown"];
 }
@@ -179,13 +178,13 @@ NSArray<NSDictionary *> *AsusPolicyActions(NSDictionary *p, NSDictionary *h,
             [actions addObject:@{@"Kind":@"device", @"Value":@(charge == 60 ? 12 : charge == 80 ? 13 : 14),
                 @"IntentKey":@"ChargeIntent", @"Intent":intent, @"AcknowledgedOnly":@YES}];
     }
-    NSInteger pl1 = MAX(5, MIN(55, [p[@"CPUSustainedWatts"] integerValue]));
-    NSInteger pl2 = MAX(pl1, MIN(55, [p[@"CPUPeakWatts"] integerValue]));
+    NSInteger pl1 = MAX(15, MIN(157, [p[@"CPUSustainedWatts"] integerValue]));
+    NSInteger pl2 = MAX(pl1, MIN(157, [p[@"CPUPeakWatts"] integerValue]));
     if ([p[@"CPUManaged"] boolValue] && [h[@"CPUPowerLimitAvailable"] boolValue]) {
         NSString *intent = AsusCPUContext(p, h);
         BOOL actualMatches = [h[@"CPUPL1Watts"] integerValue] == pl1 && [h[@"CPUPL2Watts"] integerValue] == pl2;
         if (![state[@"CPUIntent"] isEqual:intent] || !actualMatches)
-            [actions addObject:@{@"Kind":@"cpu", @"Value":@(((pl1 & 0x7f) << 8) | (pl2 & 0x7f)),
+            [actions addObject:@{@"Kind":@"cpu", @"Value":@(((pl1 & 0xff) << 8) | (pl2 & 0xff)),
                 @"IntentKey":@"CPUIntent", @"Intent":intent}];
     }
     NSInteger sleepMode = [p[@"BacklightSleepMode"] integerValue];
@@ -212,7 +211,7 @@ static BOOL matches(NSDictionary *action, NSDictionary *hardware) {
     NSString *kind = action[@"Kind"];
     uint32_t value = [action[@"Value"] unsignedIntValue];
     if ([kind isEqual:@"cpu"]) {
-        uint32_t pl1 = (value >> 8) & 0x7fU, pl2 = value & 0x7fU;
+        uint32_t pl1 = (value >> 8) & 0xffU, pl2 = value & 0xffU;
         return [hardware[@"CPUPowerLimitAvailable"] boolValue] &&
             [hardware[@"CPUPL1Watts"] unsignedIntValue] == pl1 &&
             [hardware[@"CPUPL2Watts"] unsignedIntValue] == pl2;

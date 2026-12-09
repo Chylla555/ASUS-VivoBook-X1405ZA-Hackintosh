@@ -30,10 +30,13 @@ int main(int argc,const char **argv) {
     NSPreferencePane *pane=[[bundle.principalClass alloc]initWithBundle:bundle];NSView *view=[pane loadMainView];
     [pane setValue:@{@"AsusSMC-Version":@"1.4.1",@"DeviceControlAllowed":@YES,@"FanReadingValid":@YES,@"FanRPM":@2600,
         @"ThermalProfileValid":@YES,@"ThermalProfile":@0,@"FanRequestedMode":@0,@"FnLockAvailable":@YES,@"FnLockHotkeys":@YES,@"KeyboardControlAvailable":@YES,
-        @"ChargeLimitAvailable":@YES,@"TrackpadControlAvailable":@YES,@"TrackpadEnabled":@YES} forKey:@"hardware"];
+        @"ChargeLimitAvailable":@YES,@"TrackpadControlAvailable":@YES,@"TrackpadEnabled":@YES,
+        @"CPUPowerLimitAvailable":@YES,@"CPUTemperatureValid":@YES,@"CPUTemperatureCelsius":@54,
+        @"CPUPLMaxWatts":@157,@"CPUPL1Watts":@45,@"CPUPL2Watts":@55} forKey:@"hardware"];
     [pane setValue:@{@"ACPower":@YES,@"PowerSourceKnown":@YES,@"BatteryKnown":@YES,@"BatteryPercent":@75} forKey:@"system"];
     [pane setValue:@{@"FanManaged":@YES,@"ManualProfile":@0,@"ChargeLimit":@80,@"BacklightSleepMode":@1,
-        @"BacklightTimeout":@60,@"Revision":@"fixture"} forKey:@"preferences"];
+        @"BacklightTimeout":@60,@"Revision":@"fixture",
+        @"CPUManaged":@YES,@"CPUSustainedWatts":@45,@"CPUPeakWatts":@55} forKey:@"preferences"];
     [pane setValue:@{@"Revision":@"fixture",@"Result":@"applied"} forKey:@"agentState"];
     [pane performSelector:@selector(displayStatus)];
     // Offscreen only. Never call lifecycle/setting actions or start an agent.

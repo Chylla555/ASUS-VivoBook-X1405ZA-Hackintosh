@@ -240,8 +240,8 @@ static BOOL sendCPUValue(io_service_t service, NSString *commandKey,
 }
 
 BOOL AsusControlSetCPUPower(uint32_t pl1, uint32_t pl2, NSError **error) {
-    if (pl1 < 5 || pl1 > 55 || pl2 < 5 || pl2 > 55)
-        return fail(error, @"CPU power limits must be between 5 and 55 watts.", 1);
+    if (pl1 < 15 || pl1 > 157 || pl2 < 15 || pl2 > 157)
+        return fail(error, @"CPU power limits must be between 15 and 157 watts.", 1);
     if (pl1 > pl2) pl2 = pl1;
     io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AsusSMC"));
     if (!service) return fail(error, @"AsusSMC is not loaded.", 3);

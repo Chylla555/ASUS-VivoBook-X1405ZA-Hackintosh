@@ -104,7 +104,7 @@
         preferences[@"FnHotkeys"] = _hardware[@"FnLockHotkeys"];
     if (![preferences[@"FanManaged"] boolValue])
         preferences[@"ManualProfile"] = [_hardware[@"FanRequestedMode"] integerValue] == 1 ? @3 : _hardware[@"ThermalProfile"] ?: @0;
-    // A fresh install shows the policy defaults: 15 W sustained / 55 W peak.
+    // A fresh install shows the policy defaults: 45 W base / 55 W turbo.
     // Do not replace them with the firmware's current PL1; doing so made the
     // first launch display the much higher firmware value instead.
     NSString *message = @""; BOOL failed = NO, loading = _busy;
@@ -205,12 +205,12 @@
     } else if ([key isEqual:@"BacklightTimeout"]) {
         if (![@[@30,@60,@180,@300,@600,@900] containsObject:@(number)]) return; preferences[key] = @(number);
     } else if ([key isEqual:@"CPUSustainedWatts"] || [key isEqual:@"CPUPeakWatts"]) {
-        if (![_hardware[@"CPUPowerLimitAvailable"] boolValue] || number < 5 || number > 55) return;
+        if (![_hardware[@"CPUPowerLimitAvailable"] boolValue] || number < 15 || number > 157) return;
         NSInteger pl1 = [preferences[@"CPUSustainedWatts"] integerValue];
         NSInteger pl2 = [preferences[@"CPUPeakWatts"] integerValue];
         if ([key isEqual:@"CPUSustainedWatts"]) pl1 = number; else pl2 = number;
-        if (pl1 < 5 || pl1 > 55) pl1 = 15;
-        if (pl2 < 5 || pl2 > 55) pl2 = 55;
+        if (pl1 < 15 || pl1 > 157) pl1 = 45;
+        if (pl2 < 15 || pl2 > 157) pl2 = 55;
         if (pl2 < pl1) pl2 = pl1;
         preferences[@"CPUSustainedWatts"] = @(pl1); preferences[@"CPUPeakWatts"] = @(pl2);
         preferences[@"CPUManaged"] = @YES;

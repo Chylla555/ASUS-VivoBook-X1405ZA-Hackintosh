@@ -37,7 +37,7 @@ for value in 0 59 61 101 60x -60; do
 done
 echo 'PASS: invalid charge limits exit as invalid before contacting a driver.'
 
-for args in "15" "4 40" "66 40" "15 4" "15 66" "15x 40" "15 40x"; do
+for args in "45" "14 40" "158 40" "45 14" "45 158" "45x 40" "45 40x"; do
   # shellcheck disable=SC2086
   if "build/ASUS Control.prefPane/Contents/Helpers/asusctl" cpu $args >/dev/null 2>&1; then exit 1;
   else test "$?" = 2; fi

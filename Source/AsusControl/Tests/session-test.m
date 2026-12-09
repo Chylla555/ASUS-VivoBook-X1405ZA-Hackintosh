@@ -60,12 +60,12 @@ int main(void) { @autoreleasepool {
     systemState=[@{@"PowerSourceKnown":@YES,@"ACPower":@YES,@"BatteryKnown":@YES,@"BatteryPercent":@75}mutableCopy];
     commands=[NSMutableArray array];NSMutableDictionary *p=[AsusDefaultPreferences()mutableCopy],*state=[NSMutableDictionary dictionary];
     AsusDeviceEnvironment *environment=[[AsusDeviceEnvironment alloc]init];NSError *error=nil;
-    // The default install applies 15 W sustained / 55 W peak through the same
+    // The default install applies 45 W base / 55 W turbo through the same
     // family path used by the login helper.
     hardware[@"CPUPowerLimitAvailable"]=@YES;hardware[@"CPUPL1Watts"]=@50;hardware[@"CPUPL2Watts"]=@55;
     assert(AsusApplyPolicyFamily(p,@"CPUIntent",environment,state,&error));
-    assert([commands isEqual:@[@"cpu:15:55"]] && [state[@"CPUIntent"]isEqual:AsusCPUContext(p,hardware)]);
-    assert([hardware[@"CPUPL1Watts"]isEqual:@15] && [hardware[@"CPUPL2Watts"]isEqual:@55]);
+    assert([commands isEqual:@[@"cpu:45:55"]] && [state[@"CPUIntent"]isEqual:AsusCPUContext(p,hardware)]);
+    assert([hardware[@"CPUPL1Watts"]isEqual:@45] && [hardware[@"CPUPL2Watts"]isEqual:@55]);
     [commands removeAllObjects];
     // The rest of this fixture isolates fan/Fn/charge transitions; CPU keeps its
     // own check above and stays enabled by default in the shipped app.
@@ -90,11 +90,11 @@ int main(void) { @autoreleasepool {
     // Performance after the saved selection has been retired.
     [commands removeAllObjects];p[@"ManualProfile"]=@2;
     assert(!background(p,environment,state,&error));
-    systemState[@"ACPower"]=@NO;
+    systemState[@"ACPower"]=@NO;systemState[@"BatteryPercent"]=@29.9;
     assert(!background(p,environment,state,&error));
     assert(([commands isEqual:@[@9,@7]]));
     assert([p[@"ManualProfile"]isEqual:@0]);
-    systemState[@"ACPower"]=@YES;
+    systemState[@"ACPower"]=@YES;systemState[@"BatteryPercent"]=@75;
     assert(!background(p,environment,state,&error));
     assert(([commands isEqual:@[@9,@7]]));
     p[@"ManualProfile"]=@2;
@@ -107,11 +107,14 @@ int main(void) { @autoreleasepool {
     systemState[@"BatteryPercent"]=@10;
     assert(!background(p,environment,state,&error));
     assert(commands.count==count && [p[@"ManualProfile"]isEqual:@2]);
-    // AC loss retires Performance and the retired preference is not restored.
+    // AC loss keeps Performance above 30%; a drop below 30% retires it.
     systemState[@"ACPower"]=@NO;systemState[@"BatteryPercent"]=@75;
     assert(!background(p,environment,state,&error));
+    assert(commands.count==count && [p[@"ManualProfile"]isEqual:@2]);
+    systemState[@"BatteryPercent"]=@29.9;
+    assert(!background(p,environment,state,&error));
     assert([commands.lastObject isEqual:@7] && [p[@"ManualProfile"]isEqual:@0]);
-    count=commands.count;systemState[@"ACPower"]=@YES;
+    count=commands.count;systemState[@"ACPower"]=@YES;systemState[@"BatteryPercent"]=@75;
     assert(!background(p,environment,state,&error) && commands.count==count);
     // A fresh manual choice is valid in this boot; another boot resets it.
     p[@"FnManaged"]=@NO;[state removeObjectForKey:@"FailedFamilies"];
@@ -126,11 +129,11 @@ int main(void) { @autoreleasepool {
     assert(background(p,environment,state,&error) && commands.count==count);
     // An ineligible click is rejected; background retirement clears that
     // obsolete restriction without restoring Performance on reconnect.
-    systemState[@"ACPower"]=@NO;
+    systemState[@"ACPower"]=@NO;systemState[@"BatteryPercent"]=@29.9;
     assert(!AsusApplyPolicyFamily(p,@"ThermalIntent",environment,state,&error));
     assert(background(p,environment,state,&error));
     assert(!state[@"FailedFamilies"][@"ThermalIntent"] && [p[@"ManualProfile"]isEqual:@0]);
-    count=commands.count;systemState[@"ACPower"]=@YES;
+    count=commands.count;systemState[@"ACPower"]=@YES;systemState[@"BatteryPercent"]=@75;
     assert(background(p,environment,state,&error) && commands.count==count);
     // Legacy Battery Care keys are dropped; the default 100% limit is not
     // written just because another control needs the agent.

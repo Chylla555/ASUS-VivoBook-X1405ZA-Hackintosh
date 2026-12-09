@@ -134,7 +134,7 @@ false timeout. CLI command paths also take the lock. The boot/session identity
 comes from `kern.bootsessionuuid`, never the microsecond field of
 `kern.boottime`: a clock adjustment changes that field and would make the agent
 reapply charge and reset policies as if the driver had reloaded. Performance
-resets to Standard after a new boot, AC loss or a drop below 30% on battery; the retired
+resets to Standard after a new boot or a drop below 30% on battery; the retired
 preference is not restored on reconnect.
 Fn commands and status are normalized for the known firmware's inverted mapping.
 Its stale Fn mirror is kept in diagnostics separately from accepted mode state.
@@ -156,22 +156,22 @@ Current clients use device commands 12/13/14 for 60/80/100 and require driver
 feature revision 6. Commands 1/2 remain as legacy 80/100 endpoints for older
 clients.
 
-CPU package limits are a separate opt-in control (`CPUManaged`,
-`CPUSustainedWatts`, `CPUPeakWatts`). The pane writes both through
+CPU package limits are managed by default (`CPUManaged` is YES, with
+`CPUSustainedWatts` 45 W and `CPUPeakWatts` 55 W). The pane writes both through
 `AsusControlSetCPUPower`, which submits `CPUSustainedWatts` and `CPUPeakWatts`
 as two administrator requests and waits for the driver's shared completion IDs.
 The driver updates Intel RAPL `MSR_PKG_POWER_LIMIT` (`0x610`) as one
 read-modify-write, using the exponent from `MSR_RAPL_POWER_UNIT` (`0x606`),
 keeping both time windows and clamp bits, enabling PL1/PL2 and refusing to write
-when a package lock bit is set. The limit is clamped to 5–55 W and the peak is
-raised to at least the sustained value. Package temperature is read from
+when a package lock bit is set. Both limits are clamped to 15–157 W and the
+turbo power is raised to at least the base power. Package temperature is read from
 `MSR_IA32_PACKAGE_THERM_STATUS` (`0x1B1`), falling back to `0x19C`; the DPTF
 `NPCC` package and the EC `_TZ.THRM` sensor are not suitable substitutes. The
 driver only reads the registers at load and publishes them; it writes only on an
 explicit pane/CLI request and re-applies a requested pair after wake. A locked
 or unavailable interface is reported as unavailable rather than forced. This
 control requires feature revision 7, and the CLI exposes it as
-`asusctl cpu <sustained> <peak>`.
+`asusctl cpu <base-watts> <turbo-watts>`.
 
 Architecture references: [YogaSMC](https://github.com/zhen-zen/YogaSMC) and
 [G-Helper](https://github.com/seerge/g-helper). Preserve the independent ASUS

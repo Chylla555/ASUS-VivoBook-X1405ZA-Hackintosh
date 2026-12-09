@@ -7528,8 +7528,10 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
         {
             If (_OSI ("Darwin"))
             {
+                GPHD = Zero
                 HPTE = Zero
                 STAS = One
+                USTP = One
             }
         }
     }
@@ -129109,18 +129111,35 @@ DefinitionBlock ("", "DSDT", 2, "_ASUS_", "Notebook", 0x01072009)
 
             Method (_CRS, 0, Serialized)  // _CRS: Current Resource Settings
             {
-                Name (SBFI, ResourceTemplate ()
+                Name (SBFB, ResourceTemplate ()
                 {
                     I2cSerialBusV2 (0x0015, ControllerInitiated, 0x00061A80,
                         AddressingMode7Bit, "\\_SB.PC00.I2C1",
                         0x00, ResourceConsumer, , Exclusive,
                         )
+                })
+                Name (SBFG, ResourceTemplate ()
+                {
+                    GpioInt (Level, ActiveLow, ExclusiveAndWake, PullDefault, 0x0000,
+                        "\\_SB.GPI0", 0x00, ResourceConsumer, ,
+                        )
+                        {   // Pin list
+                            0x0142
+                        }
+                })
+                Name (SBFI, ResourceTemplate ()
+                {
                     Interrupt (ResourceConsumer, Level, ActiveLow, Exclusive, ,, )
                     {
                         0x00000028,
                     }
                 })
-                Return (SBFI) /* \_SB_.PC00.I2C1.ETPD._CRS.SBFI */
+                If (_OSI ("Darwin"))
+                {
+                    Return (ConcatenateResTemplate (SBFB, SBFG))
+                }
+
+                Return (ConcatenateResTemplate (SBFB, SBFI))
             }
         }
     }

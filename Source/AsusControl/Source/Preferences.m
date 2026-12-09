@@ -50,8 +50,8 @@ NSDictionary *AsusReadPreferences(void) {
     preferences[@"ChargeLimit"] = @(charge == 60 || charge == 80 || charge == 100 ? charge : 100);
     NSInteger pl1 = [preferences[@"CPUSustainedWatts"] integerValue];
     NSInteger pl2 = [preferences[@"CPUPeakWatts"] integerValue];
-    if (pl1 < 5 || pl1 > 55) pl1 = 15;
-    if (pl2 < 5 || pl2 > 55) pl2 = 55;
+    if (pl1 < 15 || pl1 > 157) pl1 = 45;
+    if (pl2 < 15 || pl2 > 157) pl2 = 55;
     if (pl2 < pl1) pl2 = pl1;
     preferences[@"CPUSustainedWatts"] = @(pl1);
     preferences[@"CPUPeakWatts"] = @(pl2);

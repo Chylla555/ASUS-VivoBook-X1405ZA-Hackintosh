@@ -9,7 +9,7 @@
 #include <string.h>
 
 static int usage(void) {
-    fputs("Usage: asusctl status | refresh | profile standard|whisper|performance | fan auto|full | keyboard 0..100 | charge 60|80|100 | cpu <sustained-watts> <peak-watts> | device fn-hotkeys|fn-keys|touchpad-on|touchpad-off|standard|whisper|performance|full-speed|automatic | activate | service remove | --version\n", stderr);
+    fputs("Usage: asusctl status | refresh | profile standard|whisper|performance | fan auto|full | keyboard 0..100 | charge 60|80|100 | cpu <base-watts> <turbo-watts> | device fn-hotkeys|fn-keys|touchpad-on|touchpad-off|standard|whisper|performance|full-speed|automatic | activate | service remove | --version\n", stderr);
     return 2;
 }
 
@@ -59,16 +59,16 @@ int main(int argc, const char **argv) {
         if (!strcmp(argv[1], "cpu")) {
             if (argc != 4) return usage();
             char *end; errno = 0;
-            unsigned long sustained = strtoul(argv[2], &end, 10);
+            unsigned long base = strtoul(argv[2], &end, 10);
             if (errno || end == argv[2] || *end || argv[2][0] == '-') return usage();
             errno = 0;
             unsigned long peak = strtoul(argv[3], &end, 10);
             if (errno || end == argv[3] || *end || argv[3][0] == '-' ||
-                sustained < 5 || sustained > 65 || peak < 5 || peak > 65)
+                base < 15 || base > 157 || peak < 15 || peak > 157)
                 return usage();
             NSError *error = nil;
             if (!performLocked(^BOOL(NSError **failure) {
-                return AsusControlSetCPUPower((uint32_t)sustained, (uint32_t)peak, failure);
+                return AsusControlSetCPUPower((uint32_t)base, (uint32_t)peak, failure);
             }, &error)) {
                 fprintf(stderr, "%s\n", error.localizedDescription.UTF8String); return 1;
             }
@@ -77,8 +77,10 @@ int main(int argc, const char **argv) {
         if (argc != 3) return usage();
         if (!strcmp(argv[1], "service") && !strcmp(argv[2], "remove")) {
             NSError *error = nil;
+            // Leave settings.json untouched: the uninstaller decides whether to
+            // delete it or keep it for --keep-settings.
             BOOL removed = performLocked(^BOOL(NSError **failure) {
-                return AsusWritePreferences(AsusDefaultPreferences(), failure) && AsusRemoveAgent(failure) && AsusRemoveMediaAgent(failure);
+                return AsusRemoveAgent(failure) && AsusRemoveMediaAgent(failure);
             }, &error);
             if (!removed) {
                 fprintf(stderr, "%s\n", error.localizedDescription.UTF8String); return 1;
