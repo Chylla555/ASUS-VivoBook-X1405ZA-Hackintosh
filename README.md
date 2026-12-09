@@ -41,7 +41,7 @@ An OpenCore EFI and macOS compatibility project built for the ASUS VivoBook.
 
 | Component | Status | Details |
 |:--|:--:|:--|
-| Graphics QE/CI & Metal 2 Acceleration | ✅ | WhateverXe 0.8.5 |
+| Graphics QE/CI & Metal 2 Acceleration | ✅ | [WhateverXe 0.8.5](https://github.com/Chylla555/ASUS-VivoBook-X1405ZA-Hackintosh/blob/main/Source/WhateverXe-0.8.5-Patch.zip) |
 | Brightness Control | ✅ | Improve for smoother screen brightness control via the F4 and F5 keys, as well as the brightness slider. |
 | Sleep / Wake | ✅ | Test with 12-hour Sleep/Wake and open/close display panel |
 | CPU Power Management | ✅ | Hybrid topology support |
@@ -50,7 +50,7 @@ An OpenCore EFI and macOS compatibility project built for the ASUS VivoBook.
 | Internal Mic | ✅ | F9 for silent function (mute) with LED indicator |
 | Wi-Fi, Bluetooth & AirDrop | ✅ | ForbiddenItlwm + IntelBluetoothFirmware |
 | HDMI Output | ✅ | Working Test & Auto-reconnect after Sleep/Wake |
-| I2C Touchpad (Multi-Gesture) | ✅ | VoodooI2C 2.9.1, APIC `0x28 < 0x2F` & GPIO `0x142`, Sleep/Wake |
+| I2C Touchpad (Multi-Gesture) | ✅ | [VoodooI2C 2.9.1](https://github.com/Chylla555/ASUS-VivoBook-X1405ZA-Hackintosh/blob/main/Source/VoodooI2C.zip), APIC `0x28 < 0x2F` & GPIO `0x142`, Sleep/Wake |
 | Battery Indicator & Charge Limit | ✅ | F12, 60% / 80% / 100% via AsusSMC + ASUS Control |
 | Keyboard Backlight & Fn Keys | ✅ | Fn+Esc (lock), F1–F12 via AsusSMC + ASUS Control |
 | Camera | ✅ | UVC WebCam |
@@ -93,4 +93,4 @@ An OpenCore EFI and macOS compatibility project built for the ASUS VivoBook.
 
 </div>
 
-[Credits](CREDITS.md)
+· [Credits](CREDITS.md)
