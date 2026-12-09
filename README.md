@@ -41,7 +41,7 @@ An OpenCore EFI and macOS compatibility project built for the ASUS VivoBook.
 
 | Component | Status | Details |
 |:--|:--:|:--|
-| Graphics QE/CI & Metal 2 Acceleration | ✅ | [WhateverXe 0.8.5](https://github.com/Chylla555/ASUS-VivoBook-X1405ZA-Hackintosh/blob/main/Source/WhateverXe-0.8.5-Patch.zip), [WhateverXe-Graphics 0.4.5](https://github.com/b00t0x/WhateverXe-Graphics/releases/download/v0.4.5/WhateverXe-Graphics-0.4.5.pkg)|
+| Graphics QE/CI & Metal 2 Acceleration | ✅ | [WhateverXe 0.8.5](https://github.com/Chylla555/ASUS-VivoBook-X1405ZA-Hackintosh/blob/main/Source/WhateverXe-0.8.5-Patch.zip) + [WhateverXe-Graphics 0.4.5](https://github.com/b00t0x/WhateverXe-Graphics/releases/download/v0.4.5/WhateverXe-Graphics-0.4.5.pkg)|
 | Brightness Control | ✅ | Improve for smoother screen brightness control via the F4 and F5 keys, as well as the brightness slider. |
 | Sleep / Wake | ✅ | Test with 12-hour Sleep/Wake and open/close display panel |
 | CPU Power Management | ✅ | Hybrid topology support |
