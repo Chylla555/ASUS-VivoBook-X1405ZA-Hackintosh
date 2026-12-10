@@ -73,11 +73,11 @@ An OpenCore EFI and macOS compatibility project built for the ASUS VivoBook.
 
 | macOS | EFI |
 |:--|:--|
-| Tahoe 26 | [EFI-Tahoe.zip](https://github.com/Chylla555/ASUS-VivoBook-X1405ZA-Hackintosh/releases/download/3.0/EFI-Tahoe.zip) |
+| Tahoe 26 | [EFI-Tahoe.zip](https://github.com/Chylla555/ASUS-VivoBook-X1405ZA-Hackintosh/releases/download/1.0/EFI-Tahoe.zip) |
 
 ## Pre-Install
 
-[Download](https://github.com/Chylla555/ASUS-VivoBook-X1405ZA-Hackintosh/releases/download/3.0/Pre-Install.zip) extract EFI, then place it on the Flash Drive in the EFI Volume & add on the Flash Drive [AutoPkg-Assets.pkg](https://github.com/b00t0x/WhateverXe-Graphics/releases/download/v0.4.5/AutoPkg-Assets.pkg) like Install macOS Tahoe/Library/Packages/AutoPkg-Assets.pkg [Complete guide](https://github.com/b00t0x/WhateverXe-Graphics#automatic-installation-before-setup-assistant)
+[Download](https://github.com/Chylla555/ASUS-VivoBook-X1405ZA-Hackintosh/releases/download/1.0/Pre-Install.zip) extract EFI, then place it on the Flash Drive in the EFI Volume & add on the Flash Drive [AutoPkg-Assets.pkg](https://github.com/b00t0x/WhateverXe-Graphics/releases/download/v0.4.5/AutoPkg-Assets.pkg) like Install macOS Tahoe/Library/Packages/AutoPkg-Assets.pkg [Complete guide](https://github.com/b00t0x/WhateverXe-Graphics#automatic-installation-before-setup-assistant)
 
 ## Documentation
 
@@ -93,4 +93,4 @@ An OpenCore EFI and macOS compatibility project built for the ASUS VivoBook.
 
 </div>
 
-· [Credits](CREDITS.md)
+[Credits](CREDITS.md)
