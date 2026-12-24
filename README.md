@@ -55,12 +55,7 @@ An OpenCore EFI and macOS compatibility project built for the ASUS VivoBook.
 | Keyboard Backlight & Fn Keys | ✅ | Fn+Esc (lock), F1–F12 via AsusSMC + ASUS Control |
 | Camera | ✅ | UVC WebCam |
 | USB Ports | ✅ | Intel USB Maphed |
-
-### Not Working
-
-| Component | Status | Details |
-|:--|:--:|:--|
-| Fingerprint Sensor | ❌ | `ELAN7001`, not supported |
+| Fingerprint Sensor | ✅ | FPRT `ELAN7001` sensor `eFSA80SC` [NativeTouchID](https://github.com/Chylla555/NativeTouchID) SPI0 |
 
 ## BIOS Settings
 
