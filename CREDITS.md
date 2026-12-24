@@ -9,3 +9,4 @@
 - Bundled ForbiddenItlwm: [Retropineaple](https://github.com/retropineaple/ForbiddenItlwm)
 - Bundled IntelBluetoothFirmware: [lshbluesky](https://github.com/lshbluesky/IntelBluetoothFirmware)
 - Bundled SimpleHDA: [Laobamac](https://github.com/laobamac/SimpleHDA)
+- Bundled NativeTouchID: [lzhoang2801](https://github.com/lzhoang2801/NativeTouchID)
