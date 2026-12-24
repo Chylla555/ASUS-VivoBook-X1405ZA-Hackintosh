@@ -34,10 +34,10 @@ index 3228b3f..6b46090 100644
  				SDKROOT = macosx;
 diff --git a/AsusSMC/AsusControlProtocol.hpp b/AsusSMC/AsusControlProtocol.hpp
 new file mode 100644
-index 0000000..cd9bed9
+index 0000000..ab52ca3
 --- /dev/null
 +++ b/AsusSMC/AsusControlProtocol.hpp
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,197 @@
 +// ASUS Control protocol helpers. Copyright (c) 2026 samuelnotfound.
 +// MIT License; see LICENSE.md.
 +#pragma once
@@ -84,7 +84,41 @@ index 0000000..cd9bed9
 +        default: return false;
 +    }
 +}
-+inline bool validDeviceCommand(uint64_t command) { return command >= 1 && command <= 14; }
++// A calibrated request packs the logical selection (bits 15..8) and the EC
++// threshold measured for this pack (bits 7..0) into one device command. Bit 31
++// marks the form, so legacy commands 1..14 keep their meaning and older
++// clients never send it.
++inline uint32_t chargeLimitDeviceCommand(uint32_t limit, uint32_t firmware) {
++    return 0x80000000U | ((limit & 0xffU) << 8) | (firmware & 0xffU);
++}
++inline bool decodeChargeLimitCommand(uint32_t command, uint32_t &limit, uint32_t &firmware) {
++    if (!(command & 0x80000000U) || (command & 0x7fff0000U)) return false;
++    const uint32_t logical = (command >> 8) & 0xffU;
++    const uint32_t threshold = command & 0xffU;
++    if ((logical != 60 && logical != 80 && logical != 100) ||
++        threshold < 1 || threshold > logical) return false;
++    limit = logical;
++    firmware = threshold;
++    return true;
++}
++// F12 and wake/AC restore have no fresh measurement. Derive the threshold from
++// the last calibrated scale (permille of the display target, e.g. 962 for
++// 80% displayed while the EC threshold is 76%). 1000 means "not calibrated":
++// write the explicit selection unchanged.
++inline uint32_t firmwareChargeLimit(uint32_t limit, uint32_t scalePermille) {
++    if (limit != 60 && limit != 80) return limit;
++    if (scalePermille < 500 || scalePermille >= 1000) return limit;
++    uint32_t firmware = ((limit - 1) * scalePermille + 999) / 1000;
++    if (firmware < 1) firmware = 1;
++    if (firmware >= limit) firmware = limit - 1;
++    return firmware;
++}
++inline bool validDeviceCommand(uint64_t command) {
++    if (command >= 1 && command <= 14) return true;
++    uint32_t limit = 0, firmware = 0;
++    return command <= UINT32_MAX &&
++        decodeChargeLimitCommand(static_cast<uint32_t>(command), limit, firmware);
++}
 +// Intel RAPL package limits follow the Intel specification range: 15 W for
 +// the lowest mobile processor and 157 W for the highest HX part. The package
 +// register stays authoritative; values outside this range are rejected and
@@ -175,9 +209,34 @@ index 0000000..cd9bed9
 +    percent = keyboardPercent(level);
 +    return true;
 +}
++// RecoveryOS has no native keyboard-backlight HID consumer, so the physical
++// illumination key must drive the firmware directly. Keep the bouncing
++// direction used by the single 0xC7 key and the explicit 0xC4/0xC5 keys.
++// 0xC7 = cycle, 0xC5 = down, 0xC4 = up.
++inline uint32_t updateKeyboardLevel(uint32_t level, bool &dimming, uint32_t keyCode) {
++    if (level > KeyboardMaxLevel) level = 0;
++    if (keyCode == 0xC5U) {
++        if (level > 0) --level;
++        dimming = level > 0;
++        return level;
++    }
++    if (keyCode == 0xC4U) {
++        if (level < KeyboardMaxLevel) ++level;
++        dimming = level == KeyboardMaxLevel;
++        return level;
++    }
++    if (dimming) {
++        if (level > 0) --level;
++        if (level == 0) dimming = false;
++    } else {
++        if (level < KeyboardMaxLevel) ++level;
++        if (level == KeyboardMaxLevel) dimming = true;
++    }
++    return level;
++}
 +}
 diff --git a/AsusSMC/AsusSMC.cpp b/AsusSMC/AsusSMC.cpp
-index c3c3fc5..60cbc31 100755
+index c3c3fc5..ea4270d 100755
 --- a/AsusSMC/AsusSMC.cpp
 +++ b/AsusSMC/AsusSMC.cpp
 @@ -6,6 +6,45 @@
@@ -245,7 +304,7 @@ index c3c3fc5..60cbc31 100755
 +    asusControlEnabled = dsdt && AsusControl::matchesFirmware(
 +        static_cast<const uint8_t *>(dsdt->getBytesNoCopy()), dsdt->getLength());
 +    setProperty("AsusControlAutoDetected", asusControlEnabled);
-+    setProperty("AsusControlRevision", 7, 32);
++    setProperty("AsusControlRevision", 8, 32);
 +    setProperty("FnLockSemanticsVersion", 1, 32);
 +    setProperty("FnLockInverted", AsusControl::X1405ZA.fnLockInverted);
 +    setProperty("X1405ZA-FanPatch", "1.0.0");
@@ -334,7 +393,7 @@ index c3c3fc5..60cbc31 100755
      if (poller) {
          poller->cancelTimeout();
      }
-@@ -160,9 +269,24 @@ IOReturn AsusSMC::message(uint32_t type, IOService *provider, void *argument) {
+@@ -160,9 +269,28 @@ IOReturn AsusSMC::message(uint32_t type, IOService *provider, void *argument) {
          case kSetKeyboardBacklightMessage:
          {
              if (hasKeyboardBacklight) {
@@ -351,6 +410,10 @@ index c3c3fc5..60cbc31 100755
 +                if (ret != kIOReturnSuccess) {
 +                    return ret;
 +                }
++                // A normal macOS session writes LKSB through VirtualSMC and
++                // reaches SKBV. This proves the native HID backlight path is
++                // alive; RecoveryOS never writes LKSB and needs the key fallback.
++                atomic_store_explicit(&keyboardBacklightNativeSeen, true, memory_order_release);
 +                // Remember the direction at either end of the range so the
 +                // single 0xC7 key reverses instead of sticking.
 +                const uint16_t step = brightness >> 4;
@@ -361,7 +424,7 @@ index c3c3fc5..60cbc31 100755
              }
              break;
          }
-@@ -384,7 +508,14 @@ void AsusSMC::initBattery() {
+@@ -384,7 +512,14 @@ void AsusSMC::initBattery() {
      }
  
      isBatteryRSOCAvailable = wmi_dev_is_present(ASUS_WMI_DEVID_RSOC);
@@ -377,7 +440,7 @@ index c3c3fc5..60cbc31 100755
          toggleBatteryConservativeMode(true);
      }
  }
-@@ -415,6 +546,7 @@ void AsusSMC::startATKDevice() {
+@@ -415,6 +550,7 @@ void AsusSMC::startATKDevice() {
          DBGLOG("atk", "Keyboard backlight is not supported");
      }
      setProperty("IsKeyboardBacklightSupported", hasKeyboardBacklight);
@@ -385,7 +448,7 @@ index c3c3fc5..60cbc31 100755
  
      // Turn on ALS sensor
      toggleALS(true);
-@@ -423,6 +555,18 @@ void AsusSMC::startATKDevice() {
+@@ -423,6 +559,52 @@ void AsusSMC::startATKDevice() {
      SYSLOG("atk", "ALS is turned on at boot");
  }
  
@@ -393,18 +456,52 @@ index c3c3fc5..60cbc31 100755
 +// after boot or wake must know whether to dim or brighten, so read the level
 +// that the firmware is actually exposing.
 +void AsusSMC::readKeyboardBacklightDirection() {
-+    if (!hasKeyboardBacklight) return;
++    if (!hasKeyboardBacklight && !asusControlEnabled) return;
 +    const int status = wmi_get_devstate(AsusControl::X1405ZA.keyboard);
-+    if (status >= 0 && (status & ASUS_WMI_DSTS_PRESENCE_BIT)) {
++    if (status >= 0 && ((status == 0x8000) || (status & ASUS_WMI_DSTS_PRESENCE_BIT))) {
++        const uint32_t raw = static_cast<uint32_t>(status);
++        const uint32_t level = raw == 0x8000U ? 0 : raw & 0xffU;
++        if (level <= AsusControl::KeyboardMaxLevel) keyboardBacklightLevel = level;
 +        atomic_store_explicit(&keyboardBacklightDimming,
-+            (status & 0xff) != 0, memory_order_release);
++            level != 0, memory_order_release);
 +    }
++}
++
++// RecoveryOS has no native keyboard-backlight HID consumer (no LKSB writer or
++// AppleLMUController), so 0xC4/0xC5/0xC7 never reach the firmware. Drive the
++// same X1405ZA WMI keyboard device directly on the existing command gate.
++void AsusSMC::handleKeyboardBacklightKeyGated(int code) {
++    if (!asusControlEnabled) return;
++    uint32_t level = keyboardBacklightLevel;
++    uint32_t percent = 0;
++    const uint32_t raw = static_cast<uint32_t>(wmi_get_devstate(AsusControl::X1405ZA.keyboard));
++    if (raw == 0x8000U) {
++        level = 0;
++    } else if (AsusControl::decodeKeyboard(raw, percent)) {
++        level = AsusControl::keyboardLevel(percent);
++    }
++    bool dimming = atomic_load_explicit(&keyboardBacklightDimming, memory_order_acquire);
++    level = AsusControl::updateKeyboardLevel(level, dimming, static_cast<uint32_t>(code));
++    const uint32_t percentOut = AsusControl::keyboardPercent(level);
++    const int reply = wmi_evaluate_method(ASUS_WMI_METHODID_DEVS, AsusControl::X1405ZA.keyboard,
++        AsusControl::keyboardParameter(percentOut));
++    if (reply != 1) {
++        DBGLOG("atk", "Keyboard backlight key fallback failed (reply %d)", reply);
++        return;
++    }
++    keyboardBacklightLevel = level;
++    atomic_store_explicit(&keyboardBacklightDimming, dimming, memory_order_release);
++    setProperty("KeyboardPercent", percentOut, 32);
++    setProperty("KeyboardControlAvailable", true);
++    setProperty("KeyboardReadingValid", true);
++    setProperty("KeyboardKeyFallbackCount", ++keyboardBacklightFallbackCount, 64);
++    DBGLOG("atk", "Keyboard backlight key 0x%x -> level %u", code, level);
 +}
 +
  bool AsusSMC::refreshALS(bool post) {
      if (!alsDevice) {
          return false;
-@@ -442,7 +586,6 @@ bool AsusSMC::refreshALS(bool post) {
+@@ -442,7 +624,6 @@ bool AsusSMC::refreshALS(bool post) {
  
      if (post) {
          VirtualSMCAPI::postInterrupt(SmcEventALSChange);
@@ -412,7 +509,7 @@ index c3c3fc5..60cbc31 100755
      }
  
      DBGLOG("als", "refreshALS lux %u", lux);
-@@ -450,7 +593,543 @@ bool AsusSMC::refreshALS(bool post) {
+@@ -450,7 +631,565 @@ bool AsusSMC::refreshALS(bool post) {
      return ret == kIOReturnSuccess;
  }
  
@@ -501,6 +598,16 @@ index c3c3fc5..60cbc31 100755
 +        refreshCPUTemperature();
 +        setProperty("CPUCommandSucceeded", true);
 +        setProperty("CPUCompletedRequestID", id, 32);
++        atomic_store_explicit(&pendingFanCommand, 0, memory_order_release);
++        return;
++    }
++    uint32_t codedLimit = 0, codedFirmware = 0;
++    if (AsusControl::decodeChargeLimitCommand(cmd - 0x300U, codedLimit, codedFirmware)) {
++        // Calibrated charge requests wrap above the 0x30e device range; the
++        // unsigned subtraction recovers the encoded command exactly.
++        const bool success = processDeviceCommand(cmd - 0x300U);
++        setProperty("DeviceCommandSucceeded", success);
++        setProperty("DeviceCompletedRequestID", id, 32);
 +        atomic_store_explicit(&pendingFanCommand, 0, memory_order_release);
 +        return;
 +    }
@@ -723,16 +830,23 @@ index c3c3fc5..60cbc31 100755
 +}
 +
 +void AsusSMC::restoreChargeLimit() {
-+    if (chargeLimitRequested) applyChargeLimit(chargeLimitRequested);
++    if (chargeLimitRequested)
++        applyChargeLimit(chargeLimitRequested,
++            AsusControl::firmwareChargeLimit(chargeLimitRequested, chargeLimitScalePermille));
 +}
 +
-+bool AsusSMC::applyChargeLimit(uint32_t limit) {
++bool AsusSMC::applyChargeLimit(uint32_t limit, uint32_t firmware) {
 +    if (limit != 60 && limit != 80 && limit != 100) return false;
++    if (firmware < 1 || firmware > limit) return false;
 +    if (!chargeLimitAvailable && !queryChargeLimit()) return false;
-+    if (wmi_evaluate_method(ASUS_WMI_METHODID_DEVS, AsusControl::X1405ZA.chargeLimit, limit) != 1)
++    if (wmi_evaluate_method(ASUS_WMI_METHODID_DEVS, AsusControl::X1405ZA.chargeLimit, firmware) != 1)
 +        return false;
 +    chargeLimitRequested = limit;
++    chargeLimitFirmware = firmware;
++    chargeLimitScalePermille = (limit > 60 && firmware < limit) ? firmware * 1000U / (limit - 1) : 1000U;
 +    setProperty("ChargeLimitRequested", limit, 32);
++    setProperty("ChargeLimitFirmware", firmware, 32);
++    setProperty("ChargeLimitScalePermille", chargeLimitScalePermille, 32);
 +    setProperty("BatteryConservativeMode", limit != 100);
 +    setProperty("ChargeLimitSource", "software");
 +    return true;
@@ -744,7 +858,7 @@ index c3c3fc5..60cbc31 100755
 +    if (!chargeLimitHotkeyAvailable) return;
 +    if (!chargeLimitAvailable && !queryChargeLimit()) return;
 +    const uint32_t limit = AsusControl::nextChargeLimit(chargeLimitRequested);
-+    if (!applyChargeLimit(limit)) return;
++    if (!applyChargeLimit(limit, AsusControl::firmwareChargeLimit(limit, chargeLimitScalePermille))) return;
 +    ++chargeLimitHotkeyCount;
 +    setProperty("ChargeLimitLastEvent", "0x86");
 +    setProperty("ChargeLimitHotkeyCount", chargeLimitHotkeyCount, 64);
@@ -905,10 +1019,15 @@ index c3c3fc5..60cbc31 100755
 +bool AsusSMC::processDeviceCommand(uint32_t command) {
 +    if (!deviceControlAllowed || !AsusControl::validDeviceCommand(command)) return false;
 +    if (!settingsInitialized) refreshDeviceSettings();
-+    uint32_t chargeLimit = 0;
++    uint32_t chargeLimit = 0, chargeFirmware = 0;
++    if (AsusControl::decodeChargeLimitCommand(command, chargeLimit, chargeFirmware)) {
++        if (!chargeLimitAvailable) return false;
++        return applyChargeLimit(chargeLimit, chargeFirmware);
++    }
 +    if (AsusControl::chargeLimitCommand(command, chargeLimit)) {
 +        if (!chargeLimitAvailable) return false;
-+        return applyChargeLimit(chargeLimit);
++        return applyChargeLimit(chargeLimit,
++            AsusControl::firmwareChargeLimit(chargeLimit, chargeLimitScalePermille));
 +    }
 +    if (command <= 4) {
 +        if (!fnLockAvailable) return false;
@@ -956,7 +1075,7 @@ index c3c3fc5..60cbc31 100755
      uint32_t speed = 10000;
  
      if (isTACHAvailable) {
-@@ -482,10 +1161,44 @@ bool AsusSMC::refreshFan() {
+@@ -482,10 +1221,44 @@ bool AsusSMC::refreshFan() {
  void AsusSMC::handleMessage(int code) {
      switch (code) {
          case 0x57: // AC disconnected
@@ -1002,7 +1121,7 @@ index c3c3fc5..60cbc31 100755
          case 0x30: // Volume up
              dispatchCSMRReport(kHIDUsage_Csmr_VolumeIncrement);
              break;
-@@ -516,7 +1229,7 @@ void AsusSMC::handleMessage(int code) {
+@@ -516,7 +1289,7 @@ void AsusSMC::handleMessage(int code) {
  
          case 0x33: // hardwired On
          case 0x34: // hardwired Off
@@ -1011,7 +1130,7 @@ index c3c3fc5..60cbc31 100755
              displayOff();
              break;
  
-@@ -524,7 +1237,7 @@ void AsusSMC::handleMessage(int code) {
+@@ -524,7 +1297,7 @@ void AsusSMC::handleMessage(int code) {
              dispatchTCReport(kHIDUsage_AV_TopCase_VideoMirror);
              break;
  
@@ -1020,24 +1139,47 @@ index c3c3fc5..60cbc31 100755
              toggleTouchpad();
              break;
  
-@@ -543,9 +1256,13 @@ void AsusSMC::handleMessage(int code) {
+@@ -543,26 +1316,43 @@ void AsusSMC::handleMessage(int code) {
              toggleAirplaneMode();
              break;
  
 -        case 0xC6:
 -        case 0xC7: // ALS Notifcations
 -            // ignore
+-            break;
+-
 +        case 0xC7: // Cycle keyboard illumination
-+            if (hasKeyboardBacklight) {
-+                dispatchTCReport(atomic_load_explicit(&keyboardBacklightDimming,
-+                    memory_order_acquire) ?
-+                    kHIDUsage_AV_TopCase_IlluminationDown :
-+                    kHIDUsage_AV_TopCase_IlluminationUp);
-+            }
-             break;
- 
          case 0xC5: // Keyboard Backlight Down
-@@ -561,8 +1278,15 @@ void AsusSMC::handleMessage(int code) {
+-            if (hasKeyboardBacklight) {
+-                dispatchTCReport(kHIDUsage_AV_TopCase_IlluminationDown);
+-            }
+-            break;
+-
+         case 0xC4: // Keyboard Backlight Up
+-            if (hasKeyboardBacklight) {
+-                dispatchTCReport(kHIDUsage_AV_TopCase_IlluminationUp);
++            if (hasKeyboardBacklight || asusControlEnabled) {
++                if (!atomic_load_explicit(&keyboardBacklightNativeSeen, memory_order_acquire)) {
++                    // Recovery/no LKSB writer: apply the key directly to the
++                    // firmware instead of emitting a HID report nobody consumes.
++                    if (asusControlEnabled && command_gate) {
++                        command_gate->runAction(OSMemberFunctionCast(IOCommandGate::Action, this,
++                            &AsusSMC::handleKeyboardBacklightKeyGated),
++                            reinterpret_cast<void *>(static_cast<uintptr_t>(code)), nullptr);
++                    }
++                } else if (hasKeyboardBacklight) {
++                    if (code == 0xC7) {
++                        dispatchTCReport(atomic_load_explicit(&keyboardBacklightDimming,
++                            memory_order_acquire) ?
++                            kHIDUsage_AV_TopCase_IlluminationDown :
++                            kHIDUsage_AV_TopCase_IlluminationUp);
++                    } else if (code == 0xC5) {
++                        dispatchTCReport(kHIDUsage_AV_TopCase_IlluminationDown);
++                    } else {
++                        dispatchTCReport(kHIDUsage_AV_TopCase_IlluminationUp);
++                    }
++                }
+             }
              break;
  
          default:
@@ -1055,7 +1197,7 @@ index c3c3fc5..60cbc31 100755
              else if (code >= NOTIFY_BRIGHTNESS_UP_MIN && code<= NOTIFY_BRIGHTNESS_UP_MAX) // Brightness Up
                  dispatchTCReport(kHIDUsage_AV_TopCase_BrightnessUp);
              break;
-@@ -580,17 +1304,38 @@ void AsusSMC::toggleAirplaneMode() {
+@@ -580,17 +1370,38 @@ void AsusSMC::toggleAirplaneMode() {
  }
  
  void AsusSMC::toggleTouchpad() {
@@ -1086,14 +1228,14 @@ index c3c3fc5..60cbc31 100755
 +        DBGLOG("atk", "Failed to read touchpad state");
 +        target->release();
 +        return;
-     }
++    }
 +
 +    enabled = !enabled;
 +    if (target->message(kKeyboardSetTouchStatus, this, &enabled) != kIOReturnSuccess) {
 +        DBGLOG("atk", "Failed to set touchpad state");
 +        target->release();
 +        return;
-+    }
+     }
 +    target->release();
 +
 +    isTouchpadEnabled = enabled;
@@ -1103,7 +1245,7 @@ index c3c3fc5..60cbc31 100755
  }
  
  void AsusSMC::toggleALS(bool state) {
-@@ -607,9 +1352,23 @@ void AsusSMC::toggleBatteryConservativeMode(bool state) {
+@@ -607,9 +1418,28 @@ void AsusSMC::toggleBatteryConservativeMode(bool state) {
          return;
      }
  
@@ -1112,7 +1254,9 @@ index c3c3fc5..60cbc31 100755
 +    // selection from the pane must win, otherwise charging can overshoot the
 +    // user's target when macOS asks for a full charge.
 +    if (asusControlEnabled && (chargeLimitRequested == 60 || chargeLimitRequested == 80)) {
-+        if (wmi_evaluate_method(ASUS_WMI_METHODID_DEVS, ASUS_WMI_DEVID_RSOC, chargeLimitRequested) == 1) {
++        const uint32_t firmware = AsusControl::firmwareChargeLimit(chargeLimitRequested, chargeLimitScalePermille);
++        if (wmi_evaluate_method(ASUS_WMI_METHODID_DEVS, ASUS_WMI_DEVID_RSOC, firmware) == 1) {
++            setProperty("ChargeLimitFirmware", firmware, 32);
 +            setProperty("BatteryConservativeMode", true);
 +            setProperty("ChargeLimitSource", "pane-priority");
 +        }
@@ -1120,15 +1264,18 @@ index c3c3fc5..60cbc31 100755
 +    }
 +
 +    const uint32_t limit = state ? 80 : 100;
-+    if (wmi_evaluate_method(ASUS_WMI_METHODID_DEVS, ASUS_WMI_DEVID_RSOC, limit) != 1) {
++    const uint32_t firmware = AsusControl::firmwareChargeLimit(limit, chargeLimitScalePermille);
++    if (wmi_evaluate_method(ASUS_WMI_METHODID_DEVS, ASUS_WMI_DEVID_RSOC, firmware) != 1) {
          SYSLOG("batt", "Failed to %s battery conservative mode", state ? "enable" : "disable");
      } else {
 +        chargeLimitRequested = limit;
++        chargeLimitFirmware = firmware;
 +        setProperty("ChargeLimitRequested", limit, 32);
++        setProperty("ChargeLimitFirmware", firmware, 32);
          DBGLOG("batt", "Battery conservative mode is %s", state ? "enabled" : "disabled");
          setProperty("BatteryConservativeMode", state);
      }
-@@ -644,44 +1403,44 @@ int AsusSMC::findBacklightEntry() {
+@@ -644,44 +1474,44 @@ int AsusSMC::findBacklightEntry() {
          return 1;
      }
  
@@ -1181,7 +1328,7 @@ index c3c3fc5..60cbc31 100755
          if (checkBacklightEntry()) {
              return 1;
          }
-@@ -758,17 +1517,25 @@ void AsusSMC::registerNotifications() {
+@@ -758,17 +1588,25 @@ void AsusSMC::registerNotifications() {
      auto *key = OSSymbol::withCString(kDeliverNotifications);
      auto *propertyMatch = propertyMatching(key, kOSBooleanTrue);
  
@@ -1210,7 +1357,7 @@ index c3c3fc5..60cbc31 100755
                                                 this,
                                                 0, 10000);
  
-@@ -776,20 +1543,35 @@ void AsusSMC::registerNotifications() {
+@@ -776,20 +1614,35 @@ void AsusSMC::registerNotifications() {
      propertyMatch->release();
  }
  
@@ -1225,17 +1372,17 @@ index c3c3fc5..60cbc31 100755
 +    _notificationServices->setObject(newService);
 +    setProperty("NotificationServiceCount", _notificationServices->getCount(), 32);
 +}
-+
+ 
+-    if (notifier == _terminateNotify) {
+-        SYSLOG("notify", "Notification consumer terminated: %s", newService->getName());
+-        _notificationServices->removeObject(newService);
 +void AsusSMC::removeNotificationServiceGated(IOService *newService) {
 +    if (!newService) return;
 +    SYSLOG("notify", "Notification consumer terminated: %s", newService->getName());
 +    _notificationServices->removeObject(newService);
 +    setProperty("NotificationServiceCount", _notificationServices->getCount(), 32);
 +}
- 
--    if (notifier == _terminateNotify) {
--        SYSLOG("notify", "Notification consumer terminated: %s", newService->getName());
--        _notificationServices->removeObject(newService);
++
 +bool AsusSMC::publishNotificationHandler(void *refCon, IOService *newService, IONotifier *notifier) {
 +    auto self = static_cast<AsusSMC *>(refCon);
 +    if (self && self->command_gate) {
@@ -1256,7 +1403,7 @@ index c3c3fc5..60cbc31 100755
      return true;
  }
  
-@@ -809,8 +1591,6 @@ void AsusSMC::dispatchMessage(int message, void *data) {
+@@ -809,8 +1662,6 @@ void AsusSMC::dispatchMessage(int message, void *data) {
  }
  
  void AsusSMC::registerVSMC() {
@@ -1265,7 +1412,7 @@ index c3c3fc5..60cbc31 100755
      ALSSensor sensor {ALSSensor::Type::Unknown7, true, 6, false};
      ALSSensor noSensor {ALSSensor::Type::NoSensor, false, 0, false};
      SMCALSValue::Value emptyValue;
-@@ -861,7 +1641,7 @@ void AsusSMC::registerVSMC() {
+@@ -861,7 +1712,7 @@ void AsusSMC::registerVSMC() {
          0, SmcKeyTypeFpe2, new F0Ac(&currentFanSpeed),
          SMC_KEY_ATTRIBUTE_READ | SMC_KEY_ATTRIBUTE_FUNCTION));
  
@@ -1274,7 +1421,7 @@ index c3c3fc5..60cbc31 100755
      lilu_os_strncpy(desc.strFunction, "System Fan", DiagFunctionStrLen);
  
      VirtualSMCAPI::addKey(KeyF0ID, vsmcPlugin.data, VirtualSMCAPI::valueWithData(
-@@ -875,6 +1655,9 @@ void AsusSMC::registerVSMC() {
+@@ -875,6 +1726,9 @@ void AsusSMC::registerVSMC() {
      }
  
      qsort(const_cast<VirtualSMCKeyValue *>(vsmcPlugin.data.data()), vsmcPlugin.data.size(), sizeof(VirtualSMCKeyValue), VirtualSMCKeyValue::compare);
@@ -1284,7 +1431,7 @@ index c3c3fc5..60cbc31 100755
  }
  
  bool AsusSMC::vsmcNotificationHandler(void *sensors, void *refCon, IOService *vsmc, IONotifier *notifier) {
-@@ -889,8 +1672,12 @@ bool AsusSMC::vsmcNotificationHandler(void *sensors, void *refCon, IOService *vs
+@@ -889,8 +1743,12 @@ bool AsusSMC::vsmcNotificationHandler(void *sensors, void *refCon, IOService *vs
              self->poller = IOTimerEventSource::timerEventSource(self, [](OSObject *object, IOTimerEventSource *sender) {
                  auto ls = OSDynamicCast(AsusSMC, object);
                  if (ls) {
@@ -1297,7 +1444,7 @@ index c3c3fc5..60cbc31 100755
                  }
              });
  
-@@ -909,6 +1696,8 @@ bool AsusSMC::vsmcNotificationHandler(void *sensors, void *refCon, IOService *vs
+@@ -909,6 +1767,8 @@ bool AsusSMC::vsmcNotificationHandler(void *sensors, void *refCon, IOService *vs
                  return false;
              }
  
@@ -1307,7 +1454,7 @@ index c3c3fc5..60cbc31 100755
          } else if (ret != kIOReturnUnsupported) {
              SYSLOG("atk", "Plugin submission failure %X", ret);
 diff --git a/AsusSMC/AsusSMC.hpp b/AsusSMC/AsusSMC.hpp
-index 0c69ddb..f273fd5 100644
+index 0c69ddb..a836034 100644
 --- a/AsusSMC/AsusSMC.hpp
 +++ b/AsusSMC/AsusSMC.hpp
 @@ -10,6 +10,7 @@
@@ -1346,7 +1493,7 @@ index 0c69ddb..f273fd5 100644
      char wmi_method[5];
      int wmi_parse_guid(const char *in, char *out);
      int wmi_evaluate_method(uint32_t method_id, uint32_t arg0, uint32_t arg1);
-@@ -103,10 +114,30 @@ private:
+@@ -103,10 +114,31 @@ private:
      void initATKDevice();
      void initALSDevice();
      void initEC0Device();
@@ -1358,7 +1505,7 @@ index 0c69ddb..f273fd5 100644
 +    void restoreFnLock();
 +    void toggleMicMuteGated();
 +    void toggleCameraGated();
-+    bool applyChargeLimit(uint32_t limit);
++    bool applyChargeLimit(uint32_t limit, uint32_t firmware);
 +    bool queryChargeLimit();
 +    void cycleChargeLimitGated();
 +    void restoreChargeLimit();
@@ -1374,14 +1521,20 @@ index 0c69ddb..f273fd5 100644
  
      void startATKDevice();
 +    void readKeyboardBacklightDirection();
++    void handleKeyboardBacklightKeyGated(int code);
      
      bool refreshALS(bool post);
      bool refreshFan();
-@@ -135,10 +166,52 @@ private:
+@@ -135,10 +167,61 @@ private:
  
      bool directACPImessaging {false};
      bool hasKeyboardBacklight {false};
++    // Set once macOS writes LKSB (normal session). Until then, RecoveryOS has
++    // no HID backlight consumer, so key notifications drive the WMI device.
++    _Atomic(bool) keyboardBacklightNativeSeen = ATOMIC_VAR_INIT(false);
 +    _Atomic(bool) keyboardBacklightDimming = ATOMIC_VAR_INIT(false);
++    uint32_t keyboardBacklightLevel {0};
++    uint64_t keyboardBacklightFallbackCount {0};
      bool isALSEnabled {true};
      bool isTouchpadEnabled {true};
      bool isPanelBackLightOn {true};
@@ -1393,6 +1546,10 @@ index 0c69ddb..f273fd5 100644
 +    // Last limit acknowledged by the firmware this session (0 = unknown).
 +    // macOS Battery Health must not silently lift an explicit 60/80 target.
 +    uint32_t chargeLimitRequested {0};
++    uint32_t chargeLimitFirmware {0};
++    // Permille of the displayed target, learned from the last calibrated
++    // userspace request. 1000 = uncalibrated (write the selection as-is).
++    uint32_t chargeLimitScalePermille {1000};
 +    bool chargeLimitHotkeyAvailable {false};
 +    uint64_t chargeLimitHotkeyCount {0};
 +    // Intel RAPL package limits (MSR 0x610) and package temperature (0x1B1).
@@ -1430,7 +1587,7 @@ index 0c69ddb..f273fd5 100644
      bool isBatteryRSOCAvailable {false};
  
      uint32_t panelBrightnessLevel {16};
-@@ -156,8 +229,10 @@ private:
+@@ -156,8 +239,10 @@ private:
      IONotifier *_terminateNotify {nullptr};
      OSSet *_notificationServices {nullptr};
      void registerNotifications(void);
@@ -1445,7 +1602,7 @@ index 0c69ddb..f273fd5 100644
  
 diff --git a/AsusSMC/Models/X1405ZA.hpp b/AsusSMC/Models/X1405ZA.hpp
 new file mode 100644
-index 0000000..bee170d
+index 0000000..922d586
 --- /dev/null
 +++ b/AsusSMC/Models/X1405ZA.hpp
 @@ -0,0 +1,61 @@
@@ -1512,10 +1669,10 @@ index 0000000..bee170d
 +}
 diff --git a/DEVICE-SETTINGS.md b/DEVICE-SETTINGS.md
 new file mode 100644
-index 0000000..60b5d64
+index 0000000..19f9e3b
 --- /dev/null
 +++ b/DEVICE-SETTINGS.md
-@@ -0,0 +1,176 @@
+@@ -0,0 +1,192 @@
 +# AsusSMC device settings — ASUS Control 1.2.6
 +
 +Based on `hieplpvip/AsusSMC` commit
@@ -1608,7 +1765,9 @@ index 0000000..60b5d64
 +
 +Commands 1 and 2 remain only for older clients. Current clients use the
 +explicit 12/13/14 family, which requires `AsusControlRevision` 6 or newer. The
-+CPU power-limit interface requires revision 7.
++CPU power-limit interface requires revision 7. The calibrated charge command
++(revision 8) sets bit 31 and packs the logical selection in bits 15..8 with the
++measured EC threshold in bits 7..0; commands 1..14 keep their exact meaning.
 +
 +Each family publishes its own `…CommandSucceeded` and
 +`…CompletedRequestID`, with completion ID written last. Legacy fan also
@@ -1633,10 +1792,19 @@ index 0000000..60b5d64
 +  acknowledged request, not an independent mode sensor.
 +- Charge limit DEVS `0x00120057`: 60, 80 or 100. `SRSC` accepts these values
 +  directly (and also maps its 0x80 alias to 0x50) before writing the EC
-+  threshold. DSTS provides capability flags, **not numeric charge-limit
-+  readback**. `ChargeLimitRequested` is an acknowledgement cache, not proof of
-+  charging enforcement. The pane and CLI persist the selection; the agent
-+  reapplies it per driver session. There is no full-charge timer.
++  threshold. The EC threshold is a percentage of the pack's ACPI full
++  capacity, but macOS displays its own percentage scale: on the target pack an
++  80% threshold stops at 79.5% of the full capacity while the menu bar shows
++  83%. The userspace policy therefore measures the displayed scale from the
++  live IOPS percentage and the ACPI current/full capacities, and sends the
++  calibrated threshold (one point below the displayed Windows reference:
++  59/79) in the revision-8 command. The driver keeps the last scale for F12
++  and wake/AC restore and writes the explicit selection when no measurement
++  exists. `ChargeLimitRequested` stays logical and `ChargeLimitFirmware`
++  reports the raw byte written. DSTS provides capability flags, **not numeric
++  charge-limit readback**. `ChargeLimitRequested` is an acknowledgement cache,
++  not proof of charging enforcement. The pane and CLI persist the selection;
++  the agent reapplies it per driver session. There is no full-charge timer.
 +- MyASUS key (F12, EC `_Q18` -> `ATKD.IANE(0x86)`): steps the limit
 +  `100 -> 80 -> 60 -> 100` once `\_SB.ATKD.BKEY` is One and the interface is
 +  available. `ChargeLimitHotkeyAvailable`, `ChargeLimitLastEvent` and
@@ -1668,6 +1836,11 @@ index 0000000..60b5d64
 +  levels 1–3 and `0` for off. `KeyboardControlAvailable` means the WMI device
 +  answered; `KeyboardReadingValid` requires a level in 0–3. There is no
 +  `GKPC`/`SKPC` in this firmware, so the driver does not require one.
++  In normal macOS the session writes SMC `LKSB` -> `SKBV` (ACPI) for smooth
++  16-step control. RecoveryOS has no LKSB/HID keyboard-backlight consumer, so
++  until a successful LKSB/SKBV write is observed the 0xC4/0xC5/0xC7 key
++  notifications directly cycle this WMI device on the command gate instead of
++  only emitting a virtual HID illumination report.
 +- Touchpad: typed Boolean `GetTouchStatus` message to exactly one whitelisted
 +  VoodooI2C touchpad service; writes replay `ATKD.IANE(0x6B)`, the existing
 +  Fn+F6 notification. Touchscreens and external mice are not selected.
@@ -1694,10 +1867,10 @@ index 0000000..60b5d64
 +deliberate hardware test with this exact kext.
 diff --git a/Tests/boot-contract.py b/Tests/boot-contract.py
 new file mode 100644
-index 0000000..6293351
+index 0000000..e18c208
 --- /dev/null
 +++ b/Tests/boot-contract.py
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,112 @@
 +"""Guard the specific boot-path regression boundary; no driver is loaded."""
 +import re
 +from pathlib import Path
@@ -1712,6 +1885,7 @@ index 0000000..6293351
 +process = source.split('void AsusSMC::processFanCommand()', 1)[1].split('void AsusSMC::refreshDeviceSettings()', 1)[0]
 +assert 'if (cmd == 0x200U)' in process and 'refreshDeviceSettings();' in process
 +assert 'processDeviceCommand(cmd - 0x300U)' in process and 'cmd >= 0x301U' in process and 'cmd <= 0x30eU' in process
++assert 'decodeChargeLimitCommand(cmd - 0x300U' in process
 +assert 'cmd >= 0x400U' in process and 'cmd >= 0x500U' in process and 'cmd == 0x600U' in process
 +for name, body in [('start', startup), ('sensor callback', callback)]:
 +    assert 'writeMSR(' not in body, f'{name} must never write CPU package limits'
@@ -1735,10 +1909,20 @@ index 0000000..6293351
 +assert 'keyboardParameter(percent)' in process
 +print('PASS: keyboard backlight uses the X1405ZA WMI 0x00050021 path, not GKPC/SKPC.')
 +
++# RecoveryOS has no LKSB/HID backlight consumer. Until macOS writes LKSB once,
++# 0xC4/0xC5/0xC7 must drive the WMI keyboard device on the command gate.
++assert 'keyboardBacklightNativeSeen' in source
++assert 'handleKeyboardBacklightKeyGated' in source.split('void AsusSMC::handleMessage(int code)', 1)[1]
++assert 'updateKeyboardLevel' in source.split('void AsusSMC::handleKeyboardBacklightKeyGated', 1)[1]
++assert 'AsusControl::X1405ZA.keyboard' in source.split('void AsusSMC::handleKeyboardBacklightKeyGated', 1)[1]
++assert 'ASUS_WMI_METHODID_DEVS' in source.split('void AsusSMC::handleKeyboardBacklightKeyGated', 1)[1]
++print('PASS: keyboard backlight keys have a direct WMI fallback when no native LKSB/HID consumer exists.')
++
 +device = source.split('bool AsusSMC::processDeviceCommand', 1)[1].split(
 +    'bool AsusSMC::refreshFan', 1)[0]
 +assert 'chargeLimitCommand(command, chargeLimit)' in device
-+assert 'applyChargeLimit(chargeLimit)' in device
++assert 'decodeChargeLimitCommand(command, chargeLimit, chargeFirmware)' in device
++assert 'applyChargeLimit(chargeLimit, chargeFirmware)' in device
 +limit = source.split('bool AsusSMC::applyChargeLimit(', 1)[1].split(
 +    'void AsusSMC::cycleChargeLimitGated', 1)[0]
 +assert 'AsusControl::X1405ZA.chargeLimit' in limit
@@ -1801,10 +1985,10 @@ index 0000000..6293351
 +print('PASS: Fn+F6 resolves the VoodooI2C event driver directly, independent of notification timing.')
 diff --git a/Tests/protocol.cpp b/Tests/protocol.cpp
 new file mode 100644
-index 0000000..4e527e9
+index 0000000..27161b4
 --- /dev/null
 +++ b/Tests/protocol.cpp
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,185 @@
 +#include "../AsusSMC/AsusControlProtocol.hpp"
 +#include <cassert>
 +#include <cstdio>
@@ -1876,6 +2060,36 @@ index 0000000..4e527e9
 +    assert(!AsusControl::chargeLimitCommand(3, chargeLimit));
 +    assert(!AsusControl::chargeLimitCommand(11, chargeLimit));
 +    assert(!AsusControl::chargeLimitCommand(15, chargeLimit));
++    // Calibrated requests carry the logical selection and the measured EC
++    // threshold in one command; bit 31 keeps the legacy family unambiguous.
++    uint32_t codedLimit = 0, codedFirmware = 0;
++    assert(AsusControl::decodeChargeLimitCommand(
++        AsusControl::chargeLimitDeviceCommand(80, 76), codedLimit, codedFirmware) &&
++        codedLimit == 80 && codedFirmware == 76);
++    assert(AsusControl::decodeChargeLimitCommand(
++        AsusControl::chargeLimitDeviceCommand(60, 57), codedLimit, codedFirmware) &&
++        codedLimit == 60 && codedFirmware == 57);
++    assert(AsusControl::decodeChargeLimitCommand(
++        AsusControl::chargeLimitDeviceCommand(100, 100), codedLimit, codedFirmware) &&
++        codedLimit == 100 && codedFirmware == 100);
++    assert(!AsusControl::decodeChargeLimitCommand(
++        AsusControl::chargeLimitDeviceCommand(75, 70), codedLimit, codedFirmware));
++    assert(!AsusControl::decodeChargeLimitCommand(
++        AsusControl::chargeLimitDeviceCommand(60, 0), codedLimit, codedFirmware));
++    assert(!AsusControl::decodeChargeLimitCommand(
++        AsusControl::chargeLimitDeviceCommand(60, 61), codedLimit, codedFirmware));
++    assert(!AsusControl::decodeChargeLimitCommand(13, codedLimit, codedFirmware));
++    assert(AsusControl::validDeviceCommand(1) && AsusControl::validDeviceCommand(14));
++    assert(AsusControl::validDeviceCommand(AsusControl::chargeLimitDeviceCommand(80, 76)));
++    assert(!AsusControl::validDeviceCommand(AsusControl::chargeLimitDeviceCommand(75, 70)));
++    // Paths without a fresh sample (F12, wake/restore) reuse the measured
++    // scale: 1000 is uncalibrated, below that follows the displayed target.
++    assert(AsusControl::firmwareChargeLimit(60, 1000) == 60);
++    assert(AsusControl::firmwareChargeLimit(80, 1000) == 80);
++    assert(AsusControl::firmwareChargeLimit(100, 962) == 100);
++    assert(AsusControl::firmwareChargeLimit(60, 962) == 57);
++    assert(AsusControl::firmwareChargeLimit(80, 962) == 76);
++    assert(AsusControl::firmwareChargeLimit(60, 400) == 60);
 +    assert(AsusControl::X1405ZA.fan == 0x00110013);
 +    assert(AsusControl::X1405ZA.micLed == 0x00040017);
 +    assert(AsusControl::X1405ZA.cameraLed == 0x00060079);
@@ -1923,6 +2137,22 @@ index 0000000..4e527e9
 +    assert(!AsusControl::decodeKeyboard(0x00158004, percent));
 +    assert(!AsusControl::decodeKeyboard(0xfffffffe, percent));
 +    assert(!AsusControl::decodeKeyboard(0x00050021, percent));
++    // Recovery fallback: the single 0xC7 key bounces 0 -> 1 -> 2 -> 3 -> 2 -> 1 -> 0.
++    bool dimming = false;
++    uint32_t level = 0;
++    for (int i = 0; i < 3; ++i) level = AsusControl::updateKeyboardLevel(level, dimming, 0xC7);
++    assert(level == 3 && dimming);
++    for (int i = 0; i < 3; ++i) level = AsusControl::updateKeyboardLevel(level, dimming, 0xC7);
++    assert(level == 0 && !dimming);
++    level = AsusControl::updateKeyboardLevel(level, dimming, 0xC4);
++    assert(level == 1 && !dimming);
++    level = AsusControl::updateKeyboardLevel(level, dimming, 0xC5);
++    assert(level == 0 && !dimming);
++    dimming = false;
++    level = AsusControl::updateKeyboardLevel(3, dimming, 0xC4);
++    assert(level == 3 && dimming);
++    level = AsusControl::updateKeyboardLevel(0, dimming, 0xC5);
++    assert(level == 0 && !dimming);
 +    std::vector<uint8_t> table(36,0);
 +    const char signature[]="DSDT",oem[]="_ASUS_";
 +    for(unsigned i=0;i<4;++i)table[i]=signature[i];

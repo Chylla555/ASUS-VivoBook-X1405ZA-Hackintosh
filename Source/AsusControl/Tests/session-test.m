@@ -145,7 +145,7 @@ int main(void) { @autoreleasepool {
     // The current three-level limit is acknowledged once per driver session.
     p[@"ChargeLimit"]=@80;[state removeAllObjects];[commands removeAllObjects];
     assert(AsusApplyPolicyFamily(p,@"ChargeIntent",environment,state,&error));
-    assert([commands isEqual:@[@13]] && [state[@"ChargeIntent"]isEqual:AsusChargePolicyContext(p,hardware)]);
+    assert([commands isEqual:@[@13]] && [state[@"ChargeIntent"]isEqual:AsusChargePolicyContext(p,hardware,@{})]);
     assert([state[@"ChargeVerification"]isEqual:@"acknowledged"]);
     // Re-selecting the same limit is deliberate and sends once; the agent's
     // background reconciliation still stays quiet.

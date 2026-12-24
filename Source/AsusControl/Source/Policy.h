@@ -8,12 +8,18 @@ BOOL AsusChargeLimitAdoptable(NSDictionary *preferences, NSDictionary *hardware,
 // input-mute change in System Settings is therefore never overridden.
 BOOL AsusMicMuteActionNeeded(NSDictionary *status, NSDictionary *state);
 NSInteger AsusEffectiveProfile(NSDictionary *preferences, NSDictionary *system);
+// EC threshold percent that makes the macOS battery percentage stop at the
+// Windows reference (one point below the selection: 59 for 60, 79 for 80).
+// The scale comes from the live pack: the displayed IOPS percentage compared
+// with the ACPI current/full capacities. Falls back to the selection when the
+// telemetry is missing or implausible, so nothing is hardcoded per pack.
+uint32_t AsusChargeLimitFirmwareTarget(NSInteger limit, NSDictionary *system);
 NSArray<NSDictionary *> *AsusPolicyActions(NSDictionary *preferences, NSDictionary *hardware, NSDictionary *system, NSDictionary *state, NSTimeInterval now);
 typedef BOOL (^AsusPolicySender)(NSString *kind, BOOL keyboard, uint32_t value, NSError **error);
 typedef NSDictionary *(^AsusPolicyReader)(NSError **error);
 BOOL AsusExecutePolicyActions(NSArray<NSDictionary *> *actions, NSMutableDictionary *state, AsusPolicySender sender, AsusPolicyReader reader, NSError **error);
 
-NSString *AsusChargePolicyContext(NSDictionary *preferences, NSDictionary *hardware);
+NSString *AsusChargePolicyContext(NSDictionary *preferences, NSDictionary *hardware, NSDictionary *system);
 NSString *AsusFnPolicyContext(NSDictionary *preferences, NSDictionary *hardware);
 NSString *AsusCPUContext(NSDictionary *preferences, NSDictionary *hardware);
 

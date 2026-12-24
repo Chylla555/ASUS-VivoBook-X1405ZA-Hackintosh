@@ -31,6 +31,9 @@ within each profile.
 The charge limit is applied through the firmware's ASUS WMI/EC interface. The
 firmware acknowledges the request but does not report the active limit; the
 saved selection is reapplied after login when a limit below 100% is selected.
+The driver calibrates the EC threshold from the pack's live displayed
+percentage, so a 60% or 80% selection stops at 59%/79% like the Windows app
+instead of several points above the selection.
 
 CPU power limits are managed from the first install: 45 W Processor Base Power
 and 55 W Maximum Turbo Power by default. Both can be set from 15 to 157 W;
@@ -81,7 +84,8 @@ limits and the keyboard-light timeout.
 
 Existing custom API 2 AsusSMC drivers remain compatible for fan, Fn, touchpad
 and keyboard controls; the three-level charge limit requires driver feature
-revision 6, and the CPU power-limit controls require revision 7.
+revision 6, the CPU power-limit controls require revision 7, and the calibrated
+59%/79% charge stop requires revision 8.
 
 Need the extended driver? Run:
 

@@ -1,4 +1,5 @@
 #import "../Source/DeviceClient.h"
+#import "../Source/ChargeLimit.h"
 #include <assert.h>
 #include <unistd.h>
 int main(void) {
@@ -30,6 +31,12 @@ int main(void) {
         for(uint32_t cmd=1;cmd<=14;cmd++) if(cmd!=3 && cmd!=4) assert(AsusControlDeviceCommandForHardware(cmd,legacy)==cmd);
         assert(AsusControlChargeLimitCommand(60)==12 && AsusControlChargeLimitCommand(80)==13 && AsusControlChargeLimitCommand(100)==14);
         assert(AsusControlChargeLimitCommand(0)==0 && AsusControlChargeLimitCommand(59)==0 && AsusControlChargeLimitCommand(61)==0 && AsusControlChargeLimitCommand(101)==0);
+        // The calibrated command shares one layout between client, policy and driver.
+        uint32_t codedLimit=0,codedFirmware=0;
+        assert(AsusChargeLimitDecodeDeviceCommand(AsusChargeLimitDeviceCommand(80,76),&codedLimit,&codedFirmware) && codedLimit==80 && codedFirmware==76);
+        assert(AsusChargeLimitDecodeDeviceCommand(AsusChargeLimitDeviceCommand(60,57),&codedLimit,&codedFirmware) && codedLimit==60 && codedFirmware==57);
+        assert(!AsusChargeLimitDecodeDeviceCommand(AsusChargeLimitDeviceCommand(60,61),&codedLimit,&codedFirmware));
+        assert(!AsusChargeLimitDecodeDeviceCommand(13,&codedLimit,&codedFirmware));
         NSDictionary *x1405=@{@"AsusControlHardwareProfile":@"ASUS X1405ZA / A1405ZA",@"FnLockSemanticsVersion":@1,
             @"FnLockAvailable":@YES,@"FnLockHotkeys":@NO};
         NSDictionary *x1405Normalized=AsusControlNormalizeFnStatus(x1405);

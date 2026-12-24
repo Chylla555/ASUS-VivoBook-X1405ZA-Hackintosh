@@ -1,4 +1,5 @@
 #import "../Source/Policy.h"
+#import "../Source/ChargeLimit.h"
 #include <assert.h>
 static NSDictionary *action(NSArray *items,NSString *kind) {for(NSDictionary *a in items)if([a[@"Kind"]isEqual:kind])return a;return nil;}
 int main(void) { @autoreleasepool {
@@ -14,12 +15,38 @@ int main(void) { @autoreleasepool {
     assert(AsusNeedsAgent(p) && AsusChargeLimitManaged(p));
     NSDictionary *charge=action(AsusPolicyActions(p,h,s,@{},1000),@"device");
     assert([charge[@"Value"]isEqual:@13] && [charge[@"AcknowledgedOnly"]boolValue]);
-    assert([charge[@"Intent"]isEqual:AsusChargePolicyContext(p,h)]);
+    assert([charge[@"Intent"]isEqual:AsusChargePolicyContext(p,h,s)]);
     p[@"ChargeLimit"]=@60;
     assert([action(AsusPolicyActions(p,h,s,@{},1000),@"device")[@"Value"]isEqual:@12]);
     p[@"ChargeLimit"]=@100;
     assert(!AsusNeedsAgent(p));
     assert([action(AsusPolicyActions(p,h,s,@{},1000),@"device")[@"Value"]isEqual:@14]);
+    // The calibrated threshold is measured from the live pack, not hardcoded:
+    // the menu bar basis is CurrentCapacity*100/displayed (2618 mAh here), so
+    // the Windows reference (one point below the selection) needs 76/56.
+    NSDictionary *pack=@{@"BatteryPercent":@83,@"BatteryRawCurrent":@2173,@"BatteryRawMax":@2734};
+    assert(AsusChargeLimitFirmwareTarget(80,pack)==76);
+    assert(AsusChargeLimitFirmwareTarget(60,pack)==57);
+    // Captured stop with firmware 75: the bar showed 78 instead of 79. The
+    // rounded-up target must be one point higher for the same pack sample.
+    NSDictionary *stop=@{@"BatteryPercent":@78,@"BatteryRawCurrent":@2038,@"BatteryRawMax":@2734};
+    assert(AsusChargeLimitFirmwareTarget(80,stop)==76);
+    assert(AsusChargeLimitFirmwareTarget(60,stop)==57);
+    assert(AsusChargeLimitFirmwareTarget(100,pack)==100);
+    assert(AsusChargeLimitFirmwareTarget(80,@{})==80);
+    assert(AsusChargeLimitFirmwareTarget(60,@{@"BatteryPercent":@50,@"BatteryRawCurrent":@100,@"BatteryRawMax":@2734})==60);
+    h[@"AsusControlRevision"]=@8;p[@"ChargeLimit"]=@60;
+    NSDictionary *calibrated=action(AsusPolicyActions(p,h,pack,@{},1000),@"device");
+    uint32_t codedLimit=0,codedFirmware=0;
+    assert(calibrated && AsusChargeLimitDecodeDeviceCommand([calibrated[@"Value"]unsignedIntValue],&codedLimit,&codedFirmware));
+    assert(codedLimit==60 && codedFirmware==57);
+    assert([calibrated[@"Intent"]isEqual:AsusChargePolicyContext(p,h,pack)]);
+    assert(AsusChargeLimitFirmwareTarget(80,pack)==76); // still deterministic
+    // An older driver gets the explicit legacy family instead of an
+    // unsupported calibrated command.
+    h[@"AsusControlRevision"]=@7;
+    assert([action(AsusPolicyActions(p,h,pack,@{},1000),@"device")[@"Value"]isEqual:@12]);
+    [h removeObjectForKey:@"AsusControlRevision"];
     // CPU package limits are managed from the first install (45 W / 55 W) and
     // use one packed base/turbo action.
     assert(AsusNeedsAgent(AsusDefaultPreferences()));
@@ -105,7 +132,7 @@ int main(void) { @autoreleasepool {
     // A matching mirror alone cannot substitute for sending the selection.
     assert([action(AsusPolicyActions(p,h,s,@{},1000),@"device")[@"Value"]isEqual:@4]);
     h[@"DriverSessionID"]=@"boot-a:1";
-    NSDictionary *appliedFn=@{@"FnIntent":AsusFnPolicyContext(p,h),@"ChargeIntent":AsusChargePolicyContext(p,h)};
+    NSDictionary *appliedFn=@{@"FnIntent":AsusFnPolicyContext(p,h),@"ChargeIntent":AsusChargePolicyContext(p,h,s)};
     assert(AsusPolicyActions(p,h,s,appliedFn,1000).count==0);
     h[@"DriverSessionID"]=@"boot-b:1";
     assert(action(AsusPolicyActions(p,h,s,appliedFn,1000),@"device"));

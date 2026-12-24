@@ -1,5 +1,6 @@
 // Copyright (c) 2026 samuelnotfound. MIT License.
 #import "DeviceClient.h"
+#import "ChargeLimit.h"
 #import <IOKit/IOKitLib.h>
 #include <limits.h>
 #include <unistd.h>
@@ -115,7 +116,7 @@ NSDictionary *AsusControlReadStatus(void) {
         @"AsusControlRevision", @"AsusControlAutoDetected", @"FnLockRaw", @"FnLockWriteAcknowledged", @"FnLockRequestedHotkeys",
         @"FnLockSemanticsVersion", @"FnLockInverted", @"FnLockReadbackReliable",
         @"FnLockAvailable", @"FnLockHotkeys", @"TrackpadControlAvailable", @"TrackpadReadingValid", @"TrackpadEnabled",
-        @"ChargeLimitAvailable", @"ChargeLimitRequested", @"BatteryConservativeMode",
+        @"ChargeLimitAvailable", @"ChargeLimitRequested", @"ChargeLimitFirmware", @"ChargeLimitScalePermille", @"BatteryConservativeMode",
         @"ChargeLimitHotkeyCount", @"ChargeLimitLastEvent",
         @"CPUPowerLimitAvailable", @"CPUPowerLimitLocked", @"CPUPowerLimitChecked",
         @"CPUPL1Watts", @"CPUPL2Watts", @"CPUPLMaxWatts", @"CPUTemperatureCelsius", @"CPUTemperatureValid",
@@ -131,7 +132,9 @@ NSDictionary *AsusControlReadStatus(void) {
 }
 
 static BOOL sendCommand(BOOL keyboard, BOOL refresh, BOOL device, uint32_t value, NSError **error) {
-    if (device ? value < 1 || value > 14 : refresh ? value != 1 : (keyboard && value > 100) || (!keyboard && (value < 1 || value > 5)))
+    uint32_t encodedLimit = 0, encodedFirmware = 0;
+    BOOL encoded = AsusChargeLimitDecodeDeviceCommand(value, &encodedLimit, &encodedFirmware);
+    if (device ? (!(value >= 1 && value <= 14) && !encoded) : refresh ? value != 1 : (keyboard && value > 100) || (!keyboard && (value < 1 || value > 5)))
         return fail(error, @"Invalid control value.", 1);
     if (!keyboard && !refresh && !device && geteuid() != 0)
         return fail(error, @"Administrator authorization is required for fan settings.", 2);
@@ -151,6 +154,11 @@ static BOOL sendCommand(BOOL keyboard, BOOL refresh, BOOL device, uint32_t value
     if (device && value >= 12 && [before[@"AsusControlRevision"] integerValue] < 6) {
         IOObjectRelease(service);
         return fail(error, @"This AsusSMC build does not support the three-level charge limit.", 4);
+    }
+    // Calibrated requests need the measured-threshold command (revision 8).
+    if (device && encoded && [before[@"AsusControlRevision"] integerValue] < 8) {
+        IOObjectRelease(service);
+        return fail(error, @"This AsusSMC build does not support the calibrated charge threshold.", 4);
     }
     NSString *completed = device ? @"DeviceCompletedRequestID" : refresh ? @"SettingsCompletedRequestID" : keyboard ? @"KeyboardCompletedRequestID" : @"FanCompletedRequestID";
     uint32_t previous = 0;

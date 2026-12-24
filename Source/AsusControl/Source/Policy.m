@@ -1,5 +1,7 @@
 // Pure decisions, separated from firmware, launchd and the preference pane.
 #import "Policy.h"
+#import "ChargeLimit.h"
+#include <math.h>
 
 NSDictionary *AsusDefaultPreferences(void) {
     return @{@"FanManaged":@NO, @"ManualProfile":@0,
@@ -85,8 +87,41 @@ NSDictionary *AsusFanSessionPreferences(NSDictionary *p, NSDictionary *h, NSDict
     if (restarted || low) next[@"ManualProfile"] = @0;
     return next;
 }
-NSString *AsusChargePolicyContext(NSDictionary *p, NSDictionary *h) {
-    return [NSString stringWithFormat:@"charge:%ld:driver:%@", (long)[p[@"ChargeLimit"] integerValue],
+uint32_t AsusChargeLimitFirmwareTarget(NSInteger limit, NSDictionary *system) {
+    if (limit != 60 && limit != 80) return (uint32_t)MAX(0, MIN(100, limit));
+    // The macOS percentage is not CurrentCapacity/MaxCapacity: on the target
+    // pack an 80% EC threshold stops at 79.5% of the ACPI full capacity but
+    // the menu bar shows 83%. Measure that scale from the live sample instead
+    // of assuming a constant, then aim one point below the selection like the
+    // Windows app shows (59 for 60, 79 for 80).
+    double displayed = [system[@"BatteryPercent"] doubleValue];
+    double current = [system[@"BatteryRawCurrent"] doubleValue];
+    double maximum = [system[@"BatteryRawMax"] doubleValue];
+    if (!(displayed > 1 && displayed <= 100) || current <= 0 || maximum <= 0) return (uint32_t)limit;
+    double displayFull = current * 100.0 / displayed;
+    // Reject stale or mixed battery samples rather than writing a bad limit.
+    if (displayFull < maximum * 0.85 || displayFull > maximum * 1.15) return (uint32_t)limit;
+    // The EC stops about half a point below the written threshold (measured:
+    // firmware 75 stopped at 74.5% of the full capacity). Round up so that
+    // loss cannot pull the displayed stop below the requested reference.
+    uint32_t firmware = (uint32_t)ceil((limit - 1) * displayFull / maximum);
+    if (firmware < 1) firmware = 1;
+    if (firmware >= (uint32_t)limit) firmware = (uint32_t)limit - 1;
+    return firmware;
+}
+static uint32_t chargeLimitActionValue(NSDictionary *h, NSDictionary *system, NSInteger charge) {
+    uint32_t firmware = AsusChargeLimitFirmwareTarget(charge, system);
+    // The calibrated command carries both values and needs driver revision 8.
+    // Fall back to the explicit 12/13/14 family for older builds or when the
+    // battery sample is unavailable.
+    if (firmware != (uint32_t)charge && [h[@"AsusControlRevision"] integerValue] >= 8)
+        return AsusChargeLimitDeviceCommand((uint32_t)charge, firmware);
+    return charge == 60 ? 12 : charge == 80 ? 13 : 14;
+}
+NSString *AsusChargePolicyContext(NSDictionary *p, NSDictionary *h, NSDictionary *system) {
+    NSInteger limit = [p[@"ChargeLimit"] integerValue];
+    return [NSString stringWithFormat:@"charge:%ld:firmware:%u:driver:%@", (long)limit,
+        AsusChargeLimitFirmwareTarget(limit, system),
         h[@"DriverSessionID"] ?: h[@"DriverRegistryEntryID"] ?: @"unknown"];
 }
 NSString *AsusFnPolicyContext(NSDictionary *p, NSDictionary *h) {
@@ -173,9 +208,9 @@ NSArray<NSDictionary *> *AsusPolicyActions(NSDictionary *p, NSDictionary *h,
     }
     NSInteger charge = [p[@"ChargeLimit"] integerValue];
     if ([h[@"ChargeLimitAvailable"] boolValue] && (charge == 60 || charge == 80 || charge == 100)) {
-        NSString *intent = AsusChargePolicyContext(p, h);
+        NSString *intent = AsusChargePolicyContext(p, h, system);
         if (![state[@"ChargeIntent"] isEqual:intent])
-            [actions addObject:@{@"Kind":@"device", @"Value":@(charge == 60 ? 12 : charge == 80 ? 13 : 14),
+            [actions addObject:@{@"Kind":@"device", @"Value":@(chargeLimitActionValue(h, system, charge)),
                 @"IntentKey":@"ChargeIntent", @"Intent":intent, @"AcknowledgedOnly":@YES}];
     }
     NSInteger pl1 = MAX(15, MIN(157, [p[@"CPUSustainedWatts"] integerValue]));

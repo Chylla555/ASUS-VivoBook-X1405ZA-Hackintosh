@@ -84,12 +84,26 @@ One owner per direction: the driver writes firmware, the pane stores the user's
 target, the helper re-applies it. No layer invents a hardware state.
 
 1. **Write (pane/CLI -> driver).** The saved `ChargeLimit` value (60, 80 or 100)
-   is the target. Pane and CLI send commands 12/13/14, the driver calls DEVS
-   `0x00120057` and caches the acknowledged value as `ChargeLimitRequested`
-   plus `BatteryConservativeMode = (limit != 100)`.
+   is the target. The EC threshold is a percentage of the pack's ACPI full
+   capacity, but macOS displays its own percentage scale: an 80% threshold
+   stops at 79.5% of the full capacity while the menu bar shows 83%. The policy
+   therefore measures the displayed scale from the live IOPS percentage and
+   the ACPI current/full capacities and sends a calibrated command (bit 31,
+   logical limit in bits 15..8, measured EC threshold in bits 7..0) that aims
+   one point below the selection like Windows (59/79). The EC stops about half
+   a point below the written threshold (a 75% request stopped at 74.5% of the
+   full capacity), so the measured target is rounded up; rounding down showed
+   78% instead of 79% on the target. When the sample is
+   missing or the driver is older than revision 8, commands 12/13/14 keep the
+   explicit meaning and the raw selection is written. The driver calls DEVS
+   `0x00120057`, caches the logical value as `ChargeLimitRequested`, the raw
+   byte as `ChargeLimitFirmware`, and the measured scale as
+   `ChargeLimitScalePermille` for F12 and wake/AC restore. It also publishes
+   `BatteryConservativeMode = (limit != 100)`.
 2. **Read (driver -> pane).** `DeviceClient` copies `ChargeLimitAvailable`,
-   `ChargeLimitRequested`, `BatteryConservativeMode`, `ChargeLimitHotkeyCount`
-   and `ChargeLimitLastEvent` from ioreg. DSTS has no numeric threshold, so this
+   `ChargeLimitRequested`, `ChargeLimitFirmware`, `ChargeLimitScalePermille`,
+   `BatteryConservativeMode`, `ChargeLimitHotkeyCount` and
+   `ChargeLimitLastEvent` from ioreg. DSTS has no numeric threshold, so this
    cache is the only readback; it is an acknowledgement, not a measurement.
 3. **External change (F12 -> driver -> pane/helper).** `_Q18` raises ATK `0x86`;
    the driver steps the limit and increments `ChargeLimitHotkeyCount`. The pane
@@ -146,15 +160,18 @@ The battery charge limit is a current 60%, 80% or 100% control. It writes ASUS
 WMI `0x00120057` (`EC0.SRSC`) and is persisted as `ChargeLimit`; the login
 helper reapplies a 60% or 80% selection once per driver session. A 100% choice
 is sent when explicitly selected (or to clear an older limit) and does not keep
-the helper alive by itself. The DSDT exposes capability flags but no numeric
-limit readback, so the driver publishes `ChargeLimitRequested` as an
-acknowledgement cache only. There is no 24-hour full-charge timer. Legacy
-`BatteryManaged`, `BatteryCare` and `FullChargeUntil` keys are dropped; an old
-`BatteryCare=true` selection migrates once to 80%.
+the helper alive by itself. The displayed stop point is calibrated from the
+live pack instead of a hardcoded margin: `AsusChargeLimitFirmwareTarget` derives
+the EC threshold from the IOPS percentage and the ACPI capacities, so a 60% or
+80% selection shows 59%/79% like the Windows app. The DSDT exposes capability
+flags but no numeric limit readback, so the driver publishes
+`ChargeLimitRequested` as an acknowledgement cache only. There is no 24-hour
+full-charge timer. Legacy `BatteryManaged`, `BatteryCare` and `FullChargeUntil`
+keys are dropped; an old `BatteryCare=true` selection migrates once to 80%.
 
 Current clients use device commands 12/13/14 for 60/80/100 and require driver
-feature revision 6. Commands 1/2 remain as legacy 80/100 endpoints for older
-clients.
+feature revision 6. Calibrated requests require revision 8. Commands 1/2
+remain as legacy 80/100 endpoints for older clients.
 
 CPU package limits are managed by default (`CPUManaged` is YES, with
 `CPUSustainedWatts` 45 W and `CPUPeakWatts` 55 W). The pane writes both through

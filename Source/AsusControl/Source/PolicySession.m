@@ -103,7 +103,7 @@ BOOL AsusApplyPolicyFamily(NSDictionary *p,NSString *family,AsusDeviceEnvironmen
             hardware[@"DriverSessionID"] ?: hardware[@"DriverRegistryEntryID"] ?: @"unknown", system[@"PowerSourceKnown"] ? system[@"ACPower"] : @"unknown",
             (long)AsusEffectiveProfile(p,system),(long)[p[@"ManualProfile"] integerValue]],
         @"FnIntent":AsusFnPolicyContext(p,hardware),
-        @"ChargeIntent":AsusChargePolicyContext(p,hardware),
+        @"ChargeIntent":AsusChargePolicyContext(p,hardware,system),
         @"CPUIntent":AsusCPUContext(p,hardware)};
     NSMutableDictionary *failedContexts=[state[@"FailedFamilyContexts"] mutableCopy] ?: [NSMutableDictionary dictionary];
     // Read-only recovery: an accepted Fn request can complete after the short
