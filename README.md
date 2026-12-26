@@ -33,7 +33,7 @@ An OpenCore EFI and macOS compatibility project built for the ASUS VivoBook.
 | Display | N140JCA-ELK 1920×1200 |
 | Wi-Fi / Bluetooth | Intel Wi-Fi 6 AX201 |
 | Audio Codec | Realtek ALC256 (`alcid=15`) |
-| Input | ELAN I2C Touchpad (`ASUE1304` `04F3:3201`) & PS/2 Keyboard (`ATK3001`) |
+| Input | ELAN I2C Touchpad (`ASUE1304` `04F3:3201`) & PS/2 Keyboard (`ATK3001`) & Fingerprint (`ELAN7001`) |
 | Bootloader | OpenCore 1.0.9 |
 | SMBIOS | MacBookPro16,2 |
 
@@ -41,7 +41,7 @@ An OpenCore EFI and macOS compatibility project built for the ASUS VivoBook.
 
 | Component | Status | Details |
 |:--|:--:|:--|
-| Graphics QE/CI & Metal 2 Acceleration | ✅ | [WhateverXe 0.8.5](https://github.com/Chylla555/ASUS-VivoBook-X1405ZA-Hackintosh/blob/main/Source/WhateverXe-0.8.5-Patch.zip) + [WhateverXe-Graphics 0.4.5](https://github.com/b00t0x/WhateverXe-Graphics/releases/download/v0.4.5/WhateverXe-Graphics-0.4.5.pkg)|
+| Graphics QE/CI & Metal 2 Acceleration | ✅ | [WhateverXe 0.9.0](https://github.com/Chylla555/ASUS-VivoBook-X1405ZA-Hackintosh/blob/main/Source/WhateverXe-0.9.0-Patch.zip) + [WhateverXe-Graphics 0.4.6](https://github.com/b00t0x/WhateverXe-Graphics/releases/download/v0.4.6/WhateverXe-Graphics-0.4.6.pkg)) |
 | Brightness Control | ✅ | Improve for smoother screen brightness control via the F4 and F5 keys, as well as the brightness slider. |
 | Sleep / Wake | ✅ | Test with 12-hour Sleep/Wake and open/close display panel |
 | CPU Power Management | ✅ | Hybrid topology support |
@@ -68,11 +68,11 @@ An OpenCore EFI and macOS compatibility project built for the ASUS VivoBook.
 
 | macOS | EFI |
 |:--|:--|
-| Tahoe 26 | [EFI-Tahoe.zip](https://github.com/Chylla555/ASUS-VivoBook-X1405ZA-Hackintosh/releases/download/2.0/EFI-Tahoe.zip) |
+| Tahoe 26 | [EFI-Tahoe.zip](https://github.com/Chylla555/ASUS-VivoBook-X1405ZA-Hackintosh/releases/download/3.0/EFI-Tahoe.zip) |
 
 ## Pre-Install
 
-[Download](https://github.com/Chylla555/ASUS-VivoBook-X1405ZA-Hackintosh/releases/download/2.0/Pre-Install.zip) extract EFI, then place it on the Flash Drive in the EFI Volume & add on the Flash Drive [AutoPkg-Assets.pkg](https://github.com/b00t0x/WhateverXe-Graphics/releases/download/v0.4.5/AutoPkg-Assets.pkg) like Install macOS Tahoe/Library/Packages/AutoPkg-Assets.pkg [Complete guide](https://github.com/b00t0x/WhateverXe-Graphics#automatic-installation-before-setup-assistant)
+[Pre-Install.zip](https://github.com/Chylla555/ASUS-VivoBook-X1405ZA-Hackintosh/releases/download/3.0/Pre-Install.zip) extract EFI, then place it on the Flash Drive in the EFI Volume & add on the Flash Drive [AutoPkg-Assets.pkg](https://github.com/b00t0x/WhateverXe-Graphics/releases/download/v0.4.6/AutoPkg-Assets.pkg) like Install macOS Tahoe/Library/Packages/AutoPkg-Assets.pkg [Complete guide](https://github.com/b00t0x/WhateverXe-Graphics#automatic-installation-before-setup-assistant)
 
 ## Documentation
 
